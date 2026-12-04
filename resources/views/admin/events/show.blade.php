@@ -1158,37 +1158,41 @@
 
             {{-- SUB-TAB 3: AFEKTIF --}}
             <div x-show="subTabCbt === 'afektif'" class="space-y-3">
-                <div class="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div class="flex items-start gap-3.5">
-                        <div class="w-8 h-8 rounded-lg bg-purple-50 text-purple-800 border border-purple-200 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
-                            <svg class="w-4 h-4 text-purple-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
-                            </svg>
-                        </div>
-                        <div class="space-y-0.5">
-                            <h3 class="font-bold text-slate-900 text-sm">Kuesioner Sikap Afektif</h3>
-                            <p class="text-xs text-slate-500">Kuesioner skala Likert 1&ndash;4 yang diisi sendiri oleh peserta di portal (atau lewat lembar kertas). Afektif adalah komponen nilai akhir, <strong>bukan syarat kelulusan</strong>.</p>
-                            <div class="text-[11px] text-slate-600 pt-1 flex items-center gap-2 font-medium">
-                                <span>{{ $afektifSelesaiCount }} dari {{ $totalPeserta }} peserta sudah mengisi</span>
+                <div class="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 sm:p-5 space-y-4">
+                    <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                        <div class="flex items-start gap-3.5">
+                            <div class="w-9 h-9 rounded-lg bg-purple-50 text-purple-800 border border-purple-200 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
+                                <svg class="w-4 h-4 text-purple-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+                                </svg>
+                            </div>
+                            <div class="space-y-1">
+                                <h3 class="font-bold text-slate-900 text-sm">Kuesioner Sikap Afektif</h3>
+                                <p class="text-xs text-slate-500 max-w-2xl">Kuesioner skala Likert 1&ndash;4 yang diisi sendiri oleh peserta di portal (atau lewat lembar kertas). Afektif adalah komponen nilai akhir, <strong>bukan syarat kelulusan</strong>.</p>
+                                <div class="text-[11px] text-slate-600 pt-0.5 flex items-center gap-2 font-medium">
+                                    <span>{{ $afektifSelesaiCount }} dari {{ $totalPeserta }} peserta sudah mengisi</span>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                    <div class="shrink-0 flex flex-wrap items-center gap-2">
-                            @if($canManage)
-                            <x-akses-isian-toggle :event="$event" jenis="afektif" label="kuesioner afektif" />
-                            @endif
+                        <div class="shrink-0 flex flex-wrap items-center gap-2 sm:justify-end">
                             @if(auth()->user()->isAdminDaerah())
                             <a href="{{ route('admin.events.angket-kertas.index', [$event, 'afektif']) }}"
-                               class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-xs font-semibold text-slate-700 hover:text-amber-900 shadow-2xs transition">
+                               class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-xs font-semibold text-slate-700 hover:text-amber-900 shadow-2xs transition whitespace-nowrap">
                                 Input Jawaban Kertas
                             </a>
                             @endif
-                        <a href="{{ route('admin.events.afektif', $event) }}"
-                           class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-2xs transition">
-                            <span>Kelola Butir Kuesioner</span>
-                            <span>&rarr;</span>
-                        </a>
+                            <a href="{{ route('admin.events.afektif', $event) }}"
+                               class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-2xs transition whitespace-nowrap">
+                                <span>Kelola Butir Kuesioner</span>
+                                <span>&rarr;</span>
+                            </a>
+                        </div>
                     </div>
+                    @if($canManage)
+                    <div class="pt-3 border-t border-slate-100">
+                        <x-akses-isian-toggle :event="$event" jenis="afektif" label="kuesioner afektif" />
+                    </div>
+                    @endif
                 </div>
             </div>
 
@@ -1366,36 +1370,40 @@
         {{-- PAGE TAB 6: FEEDBACK & EVALUASI PENYELENGGARAAN                --}}
         {{-- ============================================================== --}}
         <div x-show="activeTab === 'feedback' || activeTab === 'angket'" class="p-4 sm:p-5 space-y-4">
-            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100" data-feedback-header>
-                <div class="min-w-0 lg:flex-1">
-                    <h2 class="font-bold text-slate-900 text-sm sm:text-base tracking-tight">Feedback &amp; Evaluasi Penyelenggaraan</h2>
-                    <p class="text-xs text-slate-500 font-normal max-w-2xl">Instrumen angket evaluasi kepuasan kader (Skala Likert 1–5), analisis mutu sarana &amp; narasumber, serta masukan konstruktif peserta.</p>
-                </div>
-                <div class="flex items-center gap-2 flex-wrap lg:flex-nowrap lg:shrink-0 lg:justify-end [&>*]:shrink-0 [&_a]:whitespace-nowrap [&_button]:whitespace-nowrap">
-                    @if($canManage)
-                    <x-akses-isian-toggle :event="$event" jenis="angket" label="angket evaluasi" />
-                    @endif
-                    @if(auth()->user()->isAdminDaerah())
-                    <a href="{{ route('admin.events.angket-kertas.index', [$event, 'angket']) }}"
-                       class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-xs font-semibold text-slate-700 hover:text-amber-900 shadow-2xs transition">
-                        <span>Input Jawaban Kertas</span>
-                    </a>
-                    @endif
-                    <button type="button" @click="subTabFeedback = 'pratinjau'"
-                       class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-2xs transition cursor-pointer">
-                        <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                        <span>Pratinjau Form</span>
-                    </button>
-                    @if($canManage && $angketItems->isEmpty())
-                    <form method="POST" action="{{ route('admin.events.angket.seed-defaults', $event) }}">
-                        @csrf
-                        <button type="submit" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#005c8a] hover:bg-[#004a70] text-white text-xs font-semibold shadow-2xs transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                            <span>Isi Butir Standar MPKSDI</span>
+            <div class="space-y-3 pb-3 border-b border-slate-100" data-feedback-header>
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div class="min-w-0 lg:flex-1">
+                        <h2 class="font-bold text-slate-900 text-sm sm:text-base tracking-tight">Feedback &amp; Evaluasi Penyelenggaraan</h2>
+                        <p class="text-xs text-slate-500 font-normal max-w-2xl">Instrumen angket evaluasi kepuasan kader (Skala Likert 1–5), analisis mutu sarana &amp; narasumber, serta masukan konstruktif peserta.</p>
+                    </div>
+                    <div class="flex items-center gap-2 flex-wrap lg:shrink-0 lg:justify-end [&>*]:shrink-0 [&_a]:whitespace-nowrap [&_button]:whitespace-nowrap">
+                        @if(auth()->user()->isAdminDaerah())
+                        <a href="{{ route('admin.events.angket-kertas.index', [$event, 'angket']) }}"
+                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-xs font-semibold text-slate-700 hover:text-amber-900 shadow-2xs transition">
+                            <span>Input Jawaban Kertas</span>
+                        </a>
+                        @endif
+                        <button type="button" @click="subTabFeedback = 'pratinjau'"
+                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-2xs transition cursor-pointer">
+                            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                            <span>Pratinjau Form</span>
                         </button>
-                    </form>
-                    @endif
+                        @if($canManage && $angketItems->isEmpty())
+                        <form method="POST" action="{{ route('admin.events.angket.seed-defaults', $event) }}">
+                            @csrf
+                            <button type="submit" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#005c8a] hover:bg-[#004a70] text-white text-xs font-semibold shadow-2xs transition">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                                <span>Isi Butir Standar MPKSDI</span>
+                            </button>
+                        </form>
+                        @endif
+                    </div>
                 </div>
+                @if($canManage)
+                <div class="pt-2 border-t border-slate-100/80">
+                    <x-akses-isian-toggle :event="$event" jenis="angket" label="angket evaluasi" />
+                </div>
+                @endif
             </div>
 
             {{-- LEVEL 2: FEEDBACK SUB-NAVIGATION --}}

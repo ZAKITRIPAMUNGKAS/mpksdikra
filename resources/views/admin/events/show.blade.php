@@ -11,7 +11,35 @@
         : (in_array(request('tab'), ['evaluasi', 'cbt'])
             ? 'cbt'
             : (in_array(request('tab'), ['unduh_data', 'laporan']) ? 'laporan' : request('tab', 'peserta')));
+    if (! request()->filled('tab') && request('sub') !== 'angket' && $event->status === 'berlangsung') {
+        $defaultTab = 'sesi';
+    }
+    if (! in_array($defaultTab, ['peserta', 'sesi', 'cbt', 'outbound', 'rtl', 'feedback', 'laporan'], true)) {
+        $defaultTab = 'peserta';
+    }
     $initialActiveTab = $isSesiValidationError ? 'sesi' : $defaultTab;
+
+    $subValid = [
+        'cbt' => ['tes', 'psikomotor', 'afektif', 'ahp_saw'],
+        'outbound' => ['regu', 'keaktifan'],
+        'feedback' => ['rekap', 'komentar', 'kelola', 'pratinjau'],
+        'laporan' => ['rekap', 'export', 'dokumen'],
+    ];
+    $subDiminta = (string) request('sub', '');
+    $pilihSub = function (string $tab, string $default, $alternatif = null) use ($initialActiveTab, $subDiminta, $subValid) {
+        foreach ([$alternatif, $initialActiveTab === $tab ? $subDiminta : null] as $kandidat) {
+            if (is_string($kandidat) && in_array($kandidat, $subValid[$tab], true)) {
+                return $kandidat;
+            }
+        }
+        return $default;
+    };
+    $initialSub = [
+        'cbt' => $pilihSub('cbt', 'tes'),
+        'outbound' => $pilihSub('outbound', 'regu'),
+        'feedback' => $pilihSub('feedback', 'rekap', request('sub_feedback')),
+        'laporan' => $pilihSub('laporan', 'rekap'),
+    ];
 
     $initialEditSesi = null;
     if ($sesiFormMode === 'edit' && old('_sesi_id')) {
@@ -33,16 +61,29 @@
         }
     }
 @endphp
-<div class="space-y-3.5 sm:space-y-4" x-data="{ 
-    activeTab: '{{ $initialActiveTab }}', 
-    subTabCbt: '{{ request('sub') === 'angket' ? 'tes' : request('sub', 'tes') }}', 
-    subTabOutbound: 'regu', 
-    subTabFeedback: '{{ request('sub_feedback', 'rekap') }}',
-    subTabLaporan: 'rekap', 
-    modalSesi: {{ $sesiFormMode === 'create' ? 'true' : 'false' }}, 
-    editSesi: @js($initialEditSesi), 
-    searchPeserta: '' 
-}">
+<div class="space-y-3.5 sm:space-y-4" x-data="{
+    activeTab: '{{ $initialActiveTab }}',
+    subTabCbt: '{{ $initialSub['cbt'] }}',
+    subTabOutbound: '{{ $initialSub['outbound'] }}',
+    subTabFeedback: '{{ $initialSub['feedback'] }}',
+    subTabLaporan: '{{ $initialSub['laporan'] }}',
+    modalSesi: {{ $sesiFormMode === 'create' ? 'true' : 'false' }},
+    editSesi: @js($initialEditSesi),
+    searchPeserta: '',
+    subAktif() {
+        return { cbt: this.subTabCbt, outbound: this.subTabOutbound, feedback: this.subTabFeedback, laporan: this.subTabLaporan }[this.activeTab] || null;
+    },
+    syncUrl() {
+        try {
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', this.activeTab);
+            const sub = this.subAktif();
+            if (sub) { url.searchParams.set('sub', sub); } else { url.searchParams.delete('sub'); }
+            url.searchParams.delete('sub_feedback');
+            history.replaceState(history.state, '', url.toString());
+        } catch (e) {}
+    }
+}" x-init="['activeTab', 'subTabCbt', 'subTabOutbound', 'subTabFeedback', 'subTabLaporan'].forEach(k => $watch(k, () => syncUrl()))">
 
     {{-- 1. TOP BAR & BREADCRUMB COMPACT --}}
     <div class="flex items-center justify-between flex-wrap gap-2">
@@ -55,14 +96,37 @@
 
         @if($canManage)
         <div class="flex items-center gap-1.5 flex-wrap">
-            <form method="POST" action="{{ route('admin.events.status', $event) }}" class="inline-block">
+            @if($event->status === 'selesai')
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600" title="Status Selesai bersifat permanen">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                    Status: Selesai
+                </span>
+            @else
+            @php
+                $pesanStatus = [
+                    'persiapan' => 'Ubah status kegiatan menjadi PERSIAPAN? Kegiatan kembali ke fase pendaftaran & persiapan.',
+                    'berlangsung' => 'Ubah status kegiatan menjadi BERLANGSUNG? Sesi, presensi, dan pengisian peserta dianggap sedang berjalan.',
+                    'selesai' => "Tandai kegiatan SELESAI?\n\nStatus Selesai bersifat PERMANEN (tidak bisa dikembalikan) dan langsung membuka hasil nilai & sertifikat di portal peserta.\n\nPastikan nilai, presensi, dan RTL sudah final sebelum melanjutkan.",
+                ];
+            @endphp
+            <form method="POST" action="{{ route('admin.events.status', $event) }}" class="inline-flex items-center gap-1 flex-wrap"
+                  x-data="{ awal: @js($event->status), pilih: @js($event->status), pesan: @js($pesanStatus) }"
+                  @submit="if (pilih === awal || !confirm(pesan[pilih] || 'Ubah status kegiatan?')) { $event.preventDefault(); }">
                 @csrf
-                <select name="status" onchange="this.form.submit()" class="px-2.5 py-1 bg-white border border-slate-200/90 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 cursor-pointer transition shadow-2xs">
+                <label for="status-kegiatan" class="sr-only">Status kegiatan</label>
+                <select id="status-kegiatan" name="status" x-model="pilih" class="px-2.5 py-1 bg-white border border-slate-200/90 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 cursor-pointer transition shadow-2xs">
                     @foreach(['persiapan','berlangsung','selesai'] as $s)
                     <option value="{{ $s }}" @selected($event->status === $s)>Status: {{ ucfirst($s) }}</option>
                     @endforeach
                 </select>
+                <button type="submit" x-show="pilih !== awal" x-cloak
+                        :class="pilih === 'selesai' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#005c8a] hover:bg-[#00486d]'"
+                        class="px-2.5 py-1 rounded-lg text-white text-xs font-semibold transition shadow-2xs"
+                        x-text="pilih === 'selesai' ? 'Tandai Selesai…' : 'Terapkan'">Terapkan</button>
+                <button type="button" x-show="pilih !== awal" x-cloak @click="pilih = awal"
+                        class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 transition">Batal</button>
             </form>
+            @endif
             <a href="{{ route('admin.events.edit', $event) }}" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition shadow-2xs">Edit Info</a>
             <form method="POST" action="{{ route('admin.events.destroy', $event) }}" onsubmit="return confirm('Hapus kegiatan ini secara permanen?')">
                 @csrf @method('DELETE')
@@ -888,7 +952,7 @@
                                 class="px-2 py-1 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-sky-50 hover:text-sky-800 hover:border-sky-200 text-xs font-semibold transition shadow-2xs cursor-pointer">
                                 Edit
                             </button>
-                            <form method="POST" action="{{ route('admin.events.sesi.destroy', [$event, $s]) }}" onsubmit="return confirm('Hapus sesi agenda ini?')">
+                            <form method="POST" action="{{ route('admin.events.sesi.destroy', [$event, $s]) }}" onsubmit="return confirm({{ \Illuminate\Support\Js::from('Hapus sesi "'.$s->nama_sesi.'"?'.($s->absensi_count > 0 ? ' '.$s->absensi_count.' data presensi pada sesi ini akan IKUT TERHAPUS permanen.' : ' Belum ada presensi pada sesi ini.')) }})">
                                 @csrf @method('DELETE')
                                 <button type="submit" class="px-2 py-1 rounded-md border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold transition shadow-2xs">
                                     Hapus
@@ -914,7 +978,7 @@
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                     <h2 class="font-bold text-slate-900 text-sm sm:text-base tracking-tight">CBT &amp; Asesmen</h2>
-                    <p class="text-xs text-slate-500 font-normal">Evaluasi komprehensif kader: tes kognitif CBT, praktik psikomotorik, penilaian sikap afektif, dan pembobotan AHP–SAW.</p>
+                    <p class="text-xs text-slate-500 font-normal">Evaluasi komprehensif kader: tes kognitif CBT, praktik psikomotorik, kuesioner sikap afektif, dan ranking nilai akhir.</p>
                 </div>
                 @php
                     $tahapSelesai = 0;
@@ -949,12 +1013,12 @@
                 <button type="button" @click="subTabCbt = 'afektif'"
                     :class="subTabCbt === 'afektif' ? 'border-[#063A60] text-[#063A60] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800 font-medium'"
                     class="py-2.5 border-b-2 transition -mb-[1px] cursor-pointer">
-                    Afektif
+                    Afektif (Kuesioner)
                 </button>
                 <button type="button" @click="subTabCbt = 'ahp_saw'"
                     :class="subTabCbt === 'ahp_saw' ? 'border-[#063A60] text-[#063A60] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800 font-medium'"
                     class="py-2.5 border-b-2 transition -mb-[1px] cursor-pointer">
-                    AHP–SAW
+                    Ranking Nilai Akhir
                 </button>
             </div>
 
@@ -1102,10 +1166,10 @@
                             </svg>
                         </div>
                         <div class="space-y-0.5">
-                            <h3 class="font-bold text-slate-900 text-sm">Penilaian Sikap Afektif</h3>
-                            <p class="text-xs text-slate-500">Observasi kedisiplinan, integritas, akhlak, dan kepatuhan ibadah kader selama karantina perkaderan</p>
+                            <h3 class="font-bold text-slate-900 text-sm">Kuesioner Sikap Afektif</h3>
+                            <p class="text-xs text-slate-500">Kuesioner skala Likert 1&ndash;4 yang diisi sendiri oleh peserta di portal (atau lewat lembar kertas). Afektif adalah komponen nilai akhir, <strong>bukan syarat kelulusan</strong>.</p>
                             <div class="text-[11px] text-slate-600 pt-1 flex items-center gap-2 font-medium">
-                                <span>{{ $afektifSelesaiCount }} dari {{ $totalPeserta }} peserta terobservasi</span>
+                                <span>{{ $afektifSelesaiCount }} dari {{ $totalPeserta }} peserta sudah mengisi</span>
                             </div>
                         </div>
                     </div>
@@ -1121,14 +1185,14 @@
                             @endif
                         <a href="{{ route('admin.events.afektif', $event) }}"
                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-2xs transition">
-                            <span>Input Nilai Sikap</span>
+                            <span>Kelola Butir Kuesioner</span>
                             <span>&rarr;</span>
                         </a>
                     </div>
                 </div>
             </div>
 
-            {{-- SUB-TAB 4: AHP-SAW --}}
+            {{-- SUB-TAB 4: RANKING NILAI AKHIR --}}
             <div x-show="subTabCbt === 'ahp_saw'" class="space-y-3">
                 <div class="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div class="flex items-start gap-3.5">
@@ -1138,8 +1202,8 @@
                             </svg>
                         </div>
                         <div class="space-y-0.5">
-                            <h3 class="font-bold text-slate-900 text-sm">Metode Keputusan AHP–SAW</h3>
-                            <p class="text-xs text-slate-500">Kombinasi Analytical Hierarchy Process (bobot kriteria kognitif, afektif, psikomotor, presensi, keaktifan) &amp; Simple Additive Weighting (perankingan kelulusan).</p>
+                            <h3 class="font-bold text-slate-900 text-sm">Ranking Nilai Akhir</h3>
+                            <p class="text-xs text-slate-500">Urutan peserta berdasarkan nilai akhir berbobot (kognitif, psikomotor, afektif) sesuai pengaturan bobot kegiatan. Status lulus tetap ditentukan syarat kelulusan (kehadiran, posttest, RTL).</p>
                         </div>
                     </div>
                     <div class="shrink-0 flex items-center">

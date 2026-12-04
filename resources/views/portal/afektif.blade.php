@@ -4,6 +4,7 @@
 
 @section('content')
 @php
+    $afektifTidakDiadakan = ($event->afektif_status ?? null) === 'nonaktif';
     $totalButir = $subAspek->sum(fn ($sa) => $sa->butir->count());
     $jawabanTerpilih = $subAspek->flatMap(fn ($sa) => $sa->butir)->mapWithKeys(function ($b) use ($existing) {
         $skor = old('jawaban.'.$b->id, $existing[$b->id] ?? null);
@@ -26,7 +27,7 @@
             </svg>
             <span>Kembali</span>
         </a>
-        @if($totalButir > 0)
+        @if($totalButir > 0 && ! $afektifTidakDiadakan)
         <span class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700">
             Terisi <span class="text-[#005c8a] font-bold" x-text="filled"></span>/{{ $totalButir }}
         </span>
@@ -61,7 +62,13 @@
         </div>
     </div>
 
-        @if(! empty($diisiKertas))
+        @if($afektifTidakDiadakan)
+            <div role="status" data-afektif-tidak-diadakan class="bg-slate-50 border border-slate-200 rounded-xl p-5 text-sm text-slate-700">
+                <p class="font-bold text-slate-900">Kuesioner sikap (afektif) tidak diadakan pada kegiatan ini.</p>
+                <p class="mt-1">Anda tidak perlu mengisi apa pun di sini. Bagian ini tidak dihitung dalam progress maupun nilai akhir Anda.</p>
+                <a href="{{ route('portal.dashboard') }}" class="mt-3 inline-flex items-center min-h-11 px-4 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold text-xs">Kembali ke Beranda</a>
+            </div>
+        @elseif(! empty($diisiKertas))
             <div class="bg-amber-50 border border-amber-200 rounded-xl p-5 text-sm text-amber-900">
                 Jawaban Anda untuk formulir ini sudah diisikan panitia dari <b>lembar kertas</b>, sehingga tidak perlu diisi lagi di sini.
                 Hubungi panitia bila ada yang perlu diperbaiki.

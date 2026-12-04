@@ -348,6 +348,37 @@ class NilaiAkhirTest extends TestCase
         $this->assertEquals('application/pdf', $response->headers->get('Content-Type'));
     }
 
+    public function test_portal_rejects_certificate_when_graduation_status_is_null(): void
+    {
+        [, $event, $anggota] = $this->makeContext();
+        PenilaianAkhir::create([
+            'event_id' => $event->id,
+            'anggota_id' => $anggota->id,
+            'status_kelulusan' => null,
+        ]);
+
+        $this->actingAs($anggota->user)
+            ->get(route('portal.sertifikat.download', $event))
+            ->assertForbidden();
+    }
+
+    public function test_finishing_event_finalizes_graduation_before_certificate_access(): void
+    {
+        [$admin, $event, $anggota] = $this->makeContext();
+        $event->update(['status' => 'berlangsung']);
+
+        $this->actingAs($admin)->post(route('admin.events.status', $event), [
+            'status' => 'selesai',
+        ])->assertSessionHas('success');
+
+        $this->assertSame('selesai', $event->fresh()->status);
+        $this->assertDatabaseHas('penilaian_akhir', [
+            'event_id' => $event->id,
+            'anggota_id' => $anggota->id,
+            'status_kelulusan' => 'Tidak Lulus',
+        ]);
+    }
+
     public function test_grade_assigned_when_grade_enabled(): void
     {
         [$admin, $event, $a] = $this->makeContext();

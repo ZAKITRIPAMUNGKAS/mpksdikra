@@ -9,9 +9,12 @@ use App\Models\EventSesi;
 use App\Services\AbsensiService;
 use App\Services\NilaiService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -67,7 +70,7 @@ class AbsensiController extends Controller
         ));
     }
 
-    public function toggle(Request $request, Event $event, EventSesi $sesi, int $anggotaId): RedirectResponse
+    public function toggle(Request $request, Event $event, EventSesi $sesi, int $anggotaId): JsonResponse|RedirectResponse
     {
         if ((int) $sesi->event_id !== (int) $event->id) {
             abort(403);
@@ -82,17 +85,36 @@ class AbsensiController extends Controller
             $this->absensi->recalculateAttendance($event->id, $anggotaId);
             app(NilaiService::class)->hitungUlangPeserta($event, $anggotaId);
 
-            return back()->with('success', 'Presensi peserta berhasil dibatalkan.');
+            return $this->toggleResponse($request, $sesi, null, 'Presensi peserta berhasil dibatalkan.');
         }
 
         $result = $this->absensi->manual((int) $sesi->id, $anggotaId, auth()->id());
         if ($result['status'] === 'error') {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $result['message']], 422);
+            }
+
             return back()->with('error', $result['message']);
         }
 
         app(NilaiService::class)->hitungUlangPeserta($event, $anggotaId);
 
-        return back()->with('success', "Peserta {$result['nama']} berhasil dicatat hadir.");
+        return $this->toggleResponse($request, $sesi, $result['waktu_scan'], "Peserta {$result['nama']} berhasil dicatat hadir.");
+    }
+
+    private function toggleResponse(Request $request, EventSesi $sesi, ?string $waktuScan, string $message): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'hadir' => $waktuScan !== null,
+                'waktu_scan' => $waktuScan,
+                'message' => $message,
+                'total_hadir' => Absensi::where('sesi_id', $sesi->id)->count(),
+            ]);
+        }
+
+        return back()->with('success', $message);
     }
 
     public function bulkAll(Request $request, Event $event, EventSesi $sesi): RedirectResponse
@@ -101,27 +123,7 @@ class AbsensiController extends Controller
             abort(403);
         }
 
-        $pesertaAktif = $event->pesertaAktif()->get();
-        $hadirIds = Absensi::where('sesi_id', $sesi->id)->pluck('anggota_id')->toArray();
-        $now = now();
-        $authId = auth()->id();
-        $added = 0;
-
-        foreach ($pesertaAktif as $p) {
-            if (! in_array($p->anggota_id, $hadirIds, true)) {
-                Absensi::create([
-                    'event_id' => $event->id,
-                    'sesi_id' => $sesi->id,
-                    'anggota_id' => $p->anggota_id,
-                    'waktu_scan' => $now,
-                    'scanned_by' => $authId,
-                    'metode' => 'manual',
-                ]);
-                $this->absensi->recalculateAttendance($event->id, $p->anggota_id);
-                app(NilaiService::class)->hitungUlangPeserta($event, $p->anggota_id);
-                $added++;
-            }
-        }
+        $added = $this->simpanKehadiranMassal($event, $sesi, $event->pesertaAktif()->pluck('anggota_id'));
 
         return back()->with('success', "Berhasil menandai {$added} peserta hadir pada sesi ini.");
     }
@@ -137,53 +139,72 @@ class AbsensiController extends Controller
         ]);
 
         $sourceSesi = EventSesi::where('event_id', $event->id)->findOrFail($data['source_sesi_id']);
-        $sourceHadir = Absensi::where('sesi_id', $sourceSesi->id)->pluck('anggota_id')->toArray();
-        $currentHadir = Absensi::where('sesi_id', $sesi->id)->pluck('anggota_id')->toArray();
-
-        $now = now();
-        $authId = auth()->id();
-        $copied = 0;
-
-        foreach ($sourceHadir as $anggotaId) {
-            if (! in_array($anggotaId, $currentHadir, true)) {
-                Absensi::create([
-                    'event_id' => $event->id,
-                    'sesi_id' => $sesi->id,
-                    'anggota_id' => $anggotaId,
-                    'waktu_scan' => $now,
-                    'scanned_by' => $authId,
-                    'metode' => 'manual',
-                ]);
-                $this->absensi->recalculateAttendance($event->id, $anggotaId);
-                app(NilaiService::class)->hitungUlangPeserta($event, $anggotaId);
-                $copied++;
-            }
-        }
+        $sourceHadir = Absensi::where('sesi_id', $sourceSesi->id)->pluck('anggota_id');
+        $pesertaAktif = $event->pesertaAktif()->pluck('anggota_id');
+        $copied = $this->simpanKehadiranMassal($event, $sesi, $pesertaAktif->intersect($sourceHadir));
 
         return back()->with('success', "Berhasil menyalin presensi {$copied} peserta dari {$sourceSesi->nama_sesi}.");
     }
 
-    public function process(Request $request): JsonResponse
+    private function simpanKehadiranMassal(Event $event, EventSesi $sesi, Collection $anggotaIds): int
+    {
+        return DB::transaction(function () use ($event, $sesi, $anggotaIds) {
+            $sudahHadir = Absensi::where('sesi_id', $sesi->id)->pluck('anggota_id');
+            $now = now();
+            $authId = auth()->id();
+            $jumlah = 0;
+
+            foreach ($anggotaIds->diff($sudahHadir)->sort() as $anggotaId) {
+                try {
+                    Absensi::create([
+                        'event_id' => $event->id,
+                        'sesi_id' => $sesi->id,
+                        'anggota_id' => $anggotaId,
+                        'waktu_scan' => $now,
+                        'scanned_by' => $authId,
+                        'metode' => 'manual',
+                    ]);
+                    $jumlah++;
+                } catch (UniqueConstraintViolationException) {
+                    // Permintaan presensi lain sudah mencatat peserta pada sesi ini.
+                }
+            }
+
+            if ($jumlah > 0) {
+                app(NilaiService::class)->hitungUlang($event);
+            }
+
+            return $jumlah;
+        }, 3);
+    }
+
+    public function process(Request $request, Event $event): JsonResponse
     {
         $data = $request->validate([
             'qr_code' => ['required', 'string', 'max:500'],
             'sesi_id' => ['required', 'integer'],
         ]);
 
-        $result = $this->absensi->scan($data['qr_code'], (int) $data['sesi_id'], auth()->id());
+        $sesi = EventSesi::findOrFail($data['sesi_id']);
+        abort_unless((int) $sesi->event_id === (int) $event->id, 403);
+
+        $result = $this->absensi->scan($data['qr_code'], $sesi->id, auth()->id());
 
         return response()->json($result, $result['status'] === 'error' ? 422 : 200);
     }
 
-    public function manual(Request $request): JsonResponse
+    public function manual(Request $request, Event $event): JsonResponse
     {
         $data = $request->validate([
             'anggota_id' => ['required', 'integer'],
             'sesi_id' => ['required', 'integer'],
         ]);
 
+        $sesi = EventSesi::findOrFail($data['sesi_id']);
+        abort_unless((int) $sesi->event_id === (int) $event->id, 403);
+
         $result = $this->absensi->manual(
-            (int) $data['sesi_id'],
+            $sesi->id,
             (int) $data['anggota_id'],
             auth()->id()
         );

@@ -104,6 +104,48 @@ class EventBobotAndBeritaAcaraTest extends TestCase
             ->first();
 
         $this->assertEquals(88.0, (float) $penilaian->nilai_akhir);
+
+        $event->update(['afektif_status' => 'tutup']);
+        $nilaiService->hitungNilaiAkhirDanRanking($event, [$anggota->id]);
+        $this->assertEquals(88.0, (float) $penilaian->fresh()->nilai_akhir);
+
+        $event->update(['afektif_status' => 'nonaktif']);
+        $nilaiService->hitungNilaiAkhirDanRanking($event, [$anggota->id]);
+        $this->assertEquals(95.0, (float) $penilaian->fresh()->nilai_akhir);
+    }
+
+    public function test_academic_weights_keep_zero_and_use_one_unit_for_the_whole_set(): void
+    {
+        $data = [
+            'nama_event' => 'BA Bobot Nol',
+            'tanggal_mulai' => '2026-11-01',
+            'tanggal_selesai' => '2026-11-02',
+            'status' => 'persiapan',
+            'bobot_kognitif' => 0,
+            'bobot_psikomotor' => 1,
+            'bobot_afektif' => 99,
+        ];
+
+        $this->actingAs($this->createAdmin())
+            ->post(route('admin.events.store'), $data)
+            ->assertSessionHasNoErrors();
+
+        $event = Event::where('nama_event', $data['nama_event'])->firstOrFail();
+        $this->assertSame(0.0, $event->bobot_kognitif);
+        $this->assertSame(0.01, $event->bobot_psikomotor);
+        $this->assertSame(0.99, $event->bobot_afektif);
+
+        $this->put(route('admin.events.update', $event), array_replace($data, [
+            'bobot_psikomotor' => 0.75,
+            'bobot_afektif' => 0.25,
+        ]))->assertSessionHasNoErrors();
+        $this->assertSame(0.0, $event->fresh()->bobot_kognitif);
+        $this->assertSame(0.75, $event->fresh()->bobot_psikomotor);
+
+        $this->put(route('admin.events.update', $event), array_replace($data, [
+            'bobot_afektif' => 98,
+        ]))->assertSessionHasErrors('bobot_kognitif');
+        $this->assertSame(0.75, $event->fresh()->bobot_psikomotor);
     }
 
     public function test_admin_can_download_berita_acara_pdf(): void

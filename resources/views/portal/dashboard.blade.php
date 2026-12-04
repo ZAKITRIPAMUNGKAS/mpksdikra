@@ -62,12 +62,14 @@
         <div class="grid gap-4 sm:gap-5 sm:grid-cols-2">
             @forelse($events as $ep)
             @php
+                $afektifDiadakan = ($ep->progress['afektif_diadakan'] ?? true) !== false;
+                $angketDiadakan = ($ep->progress['angket_diadakan'] ?? true) !== false;
                 $doneTasks = (int) $ep->progress['pretest']
                     + (int) $ep->progress['posttest']
-                    + (int) ($ep->progress['afektif'] ?? false)
-                    + (int) ($ep->progress['angket'] ?? false)
+                    + (int) ($afektifDiadakan && ($ep->progress['afektif'] ?? false))
+                    + (int) ($angketDiadakan && ($ep->progress['angket'] ?? false))
                     + (int) (($ep->progress['rtl_wajib'] ?? true) && $ep->progress['rtl']);
-                $totalTasks = 4 + (int) ($ep->progress['rtl_wajib'] ?? true);
+                $totalTasks = 2 + (int) $afektifDiadakan + (int) $angketDiadakan + (int) ($ep->progress['rtl_wajib'] ?? true);
                 $totalSesi = (int) ($ep->progress['total_sesi'] ?? 0);
                 $hadirCount = (int) ($ep->progress['hadir_count'] ?? 0);
             @endphp
@@ -148,6 +150,7 @@
                             </span>
                         </a>
 
+                        @if($afektifDiadakan)
                         <a href="{{ route('portal.afektif.index', $ep->event) }}" class="min-h-12 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200/90 bg-white hover:bg-sky-50/60 hover:border-sky-300 font-semibold text-slate-800 transition shadow-2xs">
                             <span class="flex items-center gap-2 min-w-0">
                                 <svg class="w-4 h-4 text-sky-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -160,7 +163,9 @@
                                 {{ ($ep->progress['afektif'] ?? false) ? '✓ Sudah' : ($afektifDitutup ? 'Ditutup' : 'Belum') }}
                             </span>
                         </a>
+                        @endif
 
+                        @if($angketDiadakan)
                         <a href="{{ route('portal.angket.index', $ep->event) }}" class="min-h-12 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200/90 bg-white hover:bg-sky-50/60 hover:border-sky-300 font-semibold text-slate-800 transition shadow-2xs">
                             <span class="flex items-center gap-2 min-w-0">
                                 <svg class="w-4 h-4 text-sky-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -173,6 +178,7 @@
                                 {{ ($ep->progress['angket'] ?? false) ? '✓ Sudah' : ($angketDitutup ? 'Ditutup' : 'Belum') }}
                             </span>
                         </a>
+                        @endif
 
                         <a href="{{ route('portal.rtl.index', $ep->event) }}" class="min-h-12 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200/90 bg-white hover:bg-sky-50/60 hover:border-sky-300 font-semibold text-slate-800 transition shadow-2xs">
                             <span class="flex items-center gap-2 min-w-0">

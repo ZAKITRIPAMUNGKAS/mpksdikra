@@ -17,11 +17,18 @@ use Illuminate\View\View;
 
 class AfektifController extends Controller
 {
+    private const PESAN_NONAKTIF = 'Kuesioner sikap tidak diadakan pada kegiatan ini.';
+
     public function __construct(private readonly NilaiService $nilai) {}
 
-    public function index(Event $event): View
+    public function index(Event $event): View|RedirectResponse
     {
         $this->authorize('participate', $event);
+
+        if (! $event->isianDiadakan('afektif')) {
+            return to_route('portal.dashboard')->with('warning', self::PESAN_NONAKTIF);
+        }
+
         $subAspek = AfektifSubAspek::where('event_id', $event->id)->where('aktif', true)->with('butir')->orderBy('urutan')->get();
 
         $existing = AfektifJawaban::where('event_id', $event->id)
@@ -39,6 +46,10 @@ class AfektifController extends Controller
     {
         $this->authorize('participate', $event);
         $anggota = auth()->user()->anggota;
+
+        if (! $event->isianDiadakan('afektif')) {
+            return back()->with('warning', self::PESAN_NONAKTIF);
+        }
 
         if (! $event->isianDibuka('afektif')) {
             return back()->with('warning', 'Kuesioner sikap sedang ditutup panitia. Silakan isi setelah dibuka kembali.');

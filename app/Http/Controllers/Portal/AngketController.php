@@ -15,9 +15,16 @@ use Illuminate\View\View;
 
 class AngketController extends Controller
 {
-    public function index(Event $event): View
+    private const PESAN_NONAKTIF = 'Angket evaluasi tidak diadakan pada kegiatan ini.';
+
+    public function index(Event $event): View|RedirectResponse
     {
         $this->authorize('participate', $event);
+
+        if (! $event->isianDiadakan('angket')) {
+            return to_route('portal.dashboard')->with('warning', self::PESAN_NONAKTIF);
+        }
+
         $anggota = auth()->user()->anggota;
         $items = AngketItem::where('event_id', $event->id)
             ->orderBy('kategori')
@@ -43,6 +50,10 @@ class AngketController extends Controller
     {
         $this->authorize('participate', $event);
         $anggota = auth()->user()->anggota;
+
+        if (! $event->isianDiadakan('angket')) {
+            return back()->with('warning', self::PESAN_NONAKTIF);
+        }
 
         if (! $event->isianDibuka('angket')) {
             return back()->with('warning', 'Angket evaluasi sedang ditutup panitia. Silakan isi setelah dibuka kembali.');

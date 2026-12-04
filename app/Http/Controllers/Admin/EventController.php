@@ -24,8 +24,11 @@ use App\Support\SertifikatPilihan;
 use App\Support\TtdTransparan;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Throwable;
 
 class EventController extends Controller
 {
@@ -247,14 +250,19 @@ class EventController extends Controller
 
     public function update(Request $request, Event $event): RedirectResponse
     {
-        $event->update($this->validated($request, $event));
+        $data = $this->validated($request, $event);
+        if ($event->status !== 'selesai' && $data['status'] === 'selesai') {
+            return $this->selesaikan($event, $data, to_route('admin.events.show', $event));
+        }
+
+        $event->update($data);
 
         // Aturan nilai/kelulusan berubah: segarkan nilai tersimpan agar sertifikat & ranking konsisten.
         $aturanNilai = ['rtl_wajib', 'gunakan_grade', 'bobot_kognitif', 'bobot_psikomotor', 'bobot_afektif', 'bobot_keaktifan'];
         if ($event->wasChanged($aturanNilai) && PenilaianAkhir::where('event_id', $event->id)->exists()) {
             try {
                 app(NilaiService::class)->hitungUlang($event);
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 report($e);
 
                 return redirect()
@@ -276,9 +284,30 @@ class EventController extends Controller
             return back()->with('error', 'Status selesai tidak dapat diubah kembali.');
         }
 
+        if ($event->status !== 'selesai' && $data['status'] === 'selesai') {
+            return $this->selesaikan($event, $data, back());
+        }
+
         $event->update($data);
 
         return back()->with('success', 'Status event diperbarui.');
+    }
+
+    private function selesaikan(Event $event, array $data, RedirectResponse $redirect): RedirectResponse
+    {
+        try {
+            DB::transaction(function () use ($event, $data) {
+                $terkunci = Event::lockForUpdate()->findOrFail($event->id);
+                $terkunci->update($data);
+                app(NilaiService::class)->hitungUlang($terkunci);
+            }, 3);
+        } catch (Throwable $e) {
+            report($e);
+
+            return back()->with('error', 'Kegiatan belum dapat diselesaikan karena hitung ulang nilai gagal.');
+        }
+
+        return $redirect->with('success', 'Kegiatan selesai dan nilai peserta telah diperbarui.');
     }
 
     public function destroy(Event $event): RedirectResponse
@@ -331,6 +360,24 @@ class EventController extends Controller
             'link_grup_wa.starts_with' => 'Link grup WhatsApp harus diawali https://chat.whatsapp.com/ (salin dari menu Undang via link di grup).',
         ]);
 
+        $bobot = ['bobot_kognitif', 'bobot_psikomotor', 'bobot_afektif'];
+        $dikirim = array_filter(array_intersect_key($data, array_flip($bobot)), fn ($nilai) => $nilai !== null);
+        $skala = $dikirim !== [] && max($dikirim) > 1 ? 100 : 1;
+
+        foreach ($bobot as $field) {
+            $data[$field] = isset($dikirim[$field]) ? round((float) $dikirim[$field] / $skala, 4) : null;
+        }
+
+        if ($dikirim !== []) {
+            $komposisi = (new Event(array_intersect_key($data, array_flip($bobot))))->getBobotKomposisi();
+            $total = $komposisi['kognitif'] + $komposisi['psikomotor'] + $komposisi['afektif'];
+            if (round(abs($total * 100 - 100), 4) > 0.01) {
+                throw ValidationException::withMessages([
+                    'bobot_kognitif' => 'Total bobot kognitif, psikomotor, dan afektif harus 100%.',
+                ]);
+            }
+        }
+
         if ($request->boolean('hapus_ttd_kiri')) {
             if ($event?->ttd_kiri_path && Storage::disk('public')->exists($event->ttd_kiri_path)) {
                 Storage::disk('public')->delete($event->ttd_kiri_path);
@@ -357,14 +404,10 @@ class EventController extends Controller
 
         unset($data['ttd_kiri'], $data['ttd_kanan'], $data['hapus_ttd_kiri'], $data['hapus_ttd_kanan']);
 
-        foreach (['bobot_kognitif', 'bobot_psikomotor', 'bobot_afektif', 'bobot_keaktifan'] as $field) {
-            if (isset($data[$field]) && $data[$field] !== null && $data[$field] !== '') {
-                $val = (float) $data[$field];
-                $data[$field] = $val > 1.0 ? round($val / 100, 4) : round($val, 4);
-            } else {
-                $data[$field] = null;
-            }
-        }
+        $keaktifan = $data['bobot_keaktifan'] ?? null;
+        $data['bobot_keaktifan'] = $keaktifan !== null
+            ? round((float) $keaktifan / ($keaktifan > 1 ? 100 : 1), 4)
+            : null;
 
         return $data;
     }

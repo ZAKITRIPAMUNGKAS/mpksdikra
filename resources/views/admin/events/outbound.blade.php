@@ -50,7 +50,8 @@
                 @endif
             </div>
 
-            <form method="POST" action="{{ route('admin.events.outbound.generate', $event) }}" class="mt-5">
+            <form method="POST" action="{{ route('admin.events.outbound.generate', $event) }}" class="mt-5"
+                @if($kelompoks->isNotEmpty()) onsubmit="return confirm('Acak ulang kelompok? Pembagian kelompok saat ini akan diganti seluruhnya dengan susunan baru.')" @endif>
                 @csrf
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
                     <div>
@@ -97,7 +98,8 @@
         <div>
             <span class="font-semibold">Perhatian:</span> Terdapat {{ $unassignedPeserta->count() }} peserta aktif baru yang belum masuk ke kelompok manapun.
         </div>
-        <form method="POST" action="{{ route('admin.events.outbound.generate', $event) }}">
+        <form method="POST" action="{{ route('admin.events.outbound.generate', $event) }}"
+              onsubmit="return confirm('Acak ulang kelompok untuk memasukkan semua peserta? Pembagian kelompok saat ini akan diganti seluruhnya.')">
             @csrf
             <input type="hidden" name="jumlah_kelompok" value="{{ $kelompoks->count() }}">
             <input type="hidden" name="kriteria" value="{{ $kriteriaTerakhir }}">

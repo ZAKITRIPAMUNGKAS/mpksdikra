@@ -1,26 +1,62 @@
 @props(['event', 'jenis', 'label'])
 
 @php
-    $dibuka = $event->isianDibuka($jenis);
+    $statusSaatIni = $event->{$jenis.'_status'} ?? 'tutup';
+    if (! in_array($statusSaatIni, ['aktif', 'tutup', 'nonaktif'], true)) {
+        $statusSaatIni = $event->isianDibuka($jenis) ? 'aktif' : 'tutup';
+    }
+    $opsi = [
+        'aktif' => [
+            'teks' => 'Dibuka',
+            'tombol' => 'Buka Pengisian',
+            'konfirmasi' => 'Buka pengisian '.$label.' untuk peserta?',
+            'aktifCls' => 'bg-emerald-600 text-white border-emerald-600',
+        ],
+        'tutup' => [
+            'teks' => 'Ditutup',
+            'tombol' => 'Tutup Pengisian',
+            'konfirmasi' => 'Tutup pengisian '.$label.'? Peserta tidak bisa mengisi sampai dibuka kembali.',
+            'aktifCls' => 'bg-slate-700 text-white border-slate-700',
+        ],
+        'nonaktif' => [
+            'teks' => 'Tidak Diadakan',
+            'tombol' => 'Tidak Diadakan',
+            'konfirmasi' => $jenis === 'afektif'
+                ? 'Tandai '.$label.' TIDAK DIADAKAN? Afektif dikeluarkan dari perhitungan nilai akhir dan dari progress peserta. Jawaban yang sudah masuk tidak dihapus.'
+                : 'Tandai '.$label.' TIDAK DIADAKAN? Kartu tugas ini disembunyikan dari progress peserta. Jawaban yang sudah masuk tidak dihapus.',
+            'aktifCls' => 'bg-amber-500 text-white border-amber-500',
+        ],
+    ];
 @endphp
 
-<form method="POST" action="{{ route('admin.events.akses-isian', [$event, $jenis]) }}"
-      class="inline-flex items-center gap-2" data-akses-isian="{{ $jenis }}"
-      onsubmit="return confirm({{ \Illuminate\Support\Js::from($dibuka ? 'Tutup pengisian '.$label.'? Peserta tidak bisa mengisi sampai dibuka kembali.' : 'Buka pengisian '.$label.' untuk peserta?') }})">
-    @csrf
-    <input type="hidden" name="status" value="{{ $dibuka ? 'tutup' : 'aktif' }}">
-    <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-bold border {{ $dibuka ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' }}">
-        <span class="w-1.5 h-1.5 rounded-full {{ $dibuka ? 'bg-emerald-500' : 'bg-slate-400' }}" aria-hidden="true"></span>
-        {{ $dibuka ? 'Dibuka' : 'Ditutup' }}
-    </span>
-    <button type="submit"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-2xs transition cursor-pointer whitespace-nowrap {{ $dibuka ? 'bg-white border border-rose-200 text-rose-700 hover:bg-rose-50' : 'bg-emerald-600 hover:bg-emerald-700 text-white' }}">
-        @if($dibuka)
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-            Tutup Pengisian
+<div class="flex flex-col items-start sm:items-end gap-1.5 max-w-md" data-akses-isian-wrap="{{ $jenis }}">
+    <form method="POST" action="{{ route('admin.events.akses-isian', [$event, $jenis]) }}"
+          class="inline-flex flex-wrap items-center gap-2" data-akses-isian="{{ $jenis }}"
+          onsubmit="const b = event.submitter; if (!b || !b.dataset.konfirmasi) return true; return confirm(b.dataset.konfirmasi);">
+        @csrf
+        <span class="text-[11px] font-semibold text-slate-500">Status:</span>
+        <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs" role="group" aria-label="Status pengisian {{ $label }}">
+            @foreach($opsi as $nilai => $o)
+                @if($nilai === $statusSaatIni)
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-bold border {{ $o['aktifCls'] }}" aria-current="true">
+                        <span class="w-1.5 h-1.5 rounded-full bg-white/90" aria-hidden="true"></span>
+                        {{ $o['teks'] }}
+                    </span>
+                @else
+                    <button type="submit" name="status" value="{{ $nilai }}"
+                            data-konfirmasi="{{ $o['konfirmasi'] }}"
+                            class="inline-flex items-center px-2.5 py-1.5 rounded-md text-[11px] font-semibold border border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer whitespace-nowrap">
+                        {{ $o['tombol'] }}
+                    </button>
+                @endif
+            @endforeach
+        </div>
+    </form>
+    <p class="text-[11px] leading-snug text-slate-500 sm:text-right">
+        @if($jenis === 'afektif')
+            Afektif <strong>bukan syarat kelulusan</strong>. Pilih <em>Tidak Diadakan</em> bila kegiatan ini tanpa kuesioner sikap: Afektif dikeluarkan dari perhitungan nilai akhir &amp; progress peserta.
         @else
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"/></svg>
-            Buka Pengisian
+            Pilih <em>Tidak Diadakan</em> bila kegiatan ini tanpa {{ $label }}: kartu tugasnya tidak muncul sebagai kewajiban di portal peserta.
         @endif
-    </button>
-</form>
+    </p>
+</div>

@@ -6,7 +6,6 @@ use App\Models\Absensi;
 use App\Models\EventPeserta;
 use App\Models\EventSesi;
 use App\Models\PenilaianAkhir;
-use Illuminate\Support\Carbon;
 
 class AbsensiService
 {
@@ -58,39 +57,25 @@ class AbsensiService
 
     private function record(EventSesi $sesi, EventPeserta $ep, int $scannedBy, string $metode): array
     {
-        $existing = Absensi::where('sesi_id', $sesi->id)
-            ->where('anggota_id', $ep->anggota_id)
-            ->first();
-
-        $nama = $ep->anggota->nama_lengkap;
-
-        if ($existing) {
-            return [
-                'status' => 'duplicate',
-                'nama' => $nama,
-                'foto' => $ep->anggota->fotoPresensiUrl(),
-                'waktu_scan' => $existing->waktu_scan->format('H:i:s'),
-            ];
-        }
-
-        $now = Carbon::now();
-
-        Absensi::create([
-            'event_id' => $sesi->event_id,
+        $presensi = Absensi::firstOrCreate([
             'sesi_id' => $sesi->id,
             'anggota_id' => $ep->anggota_id,
-            'waktu_scan' => $now,
+        ], [
+            'event_id' => $sesi->event_id,
+            'waktu_scan' => now(),
             'scanned_by' => $scannedBy,
             'metode' => $metode,
         ]);
 
-        $this->recalculateAttendance($sesi->event_id, $ep->anggota_id);
+        if ($presensi->wasRecentlyCreated) {
+            $this->recalculateAttendance($sesi->event_id, $ep->anggota_id);
+        }
 
         return [
-            'status' => 'success',
-            'nama' => $nama,
+            'status' => $presensi->wasRecentlyCreated ? 'success' : 'duplicate',
+            'nama' => $ep->anggota->nama_lengkap,
             'foto' => $ep->anggota->fotoPresensiUrl(),
-            'waktu_scan' => $now->format('H:i:s'),
+            'waktu_scan' => $presensi->waktu_scan->format('H:i:s'),
         ];
     }
 

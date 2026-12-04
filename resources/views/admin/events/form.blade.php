@@ -208,11 +208,42 @@
                     </fieldset>
 
                     {{-- Pengaturan Bobot Penilaian Dinamis (Opsional) --}}
+                    @php
+                        $bobotAwal = function (string $field) use (&$event) {
+                            $lama = old($field);
+                            if ($lama !== null) {
+                                return (string) $lama;
+                            }
+                            $nilai = isset($event) ? $event->{$field} : null;
+                            if ($nilai === null || $nilai === '') {
+                                return '';
+                            }
+                            $nilai = (float) $nilai;
+                            return (string) round($nilai > 1 ? $nilai : $nilai * 100, 2);
+                        };
+                        $bobotK = $bobotAwal('bobot_kognitif');
+                        $bobotP = $bobotAwal('bobot_psikomotor');
+                        $bobotA = $bobotAwal('bobot_afektif');
+                        $bobotDefault = [
+                            'k' => round((float) config('arqam.bobot.kognitif', 0.40) * 100, 2),
+                            'p' => round((float) config('arqam.bobot.psikomotor', 0.35) * 100, 2),
+                            'a' => round((float) config('arqam.bobot.afektif', 0.25) * 100, 2),
+                        ];
+                    @endphp
                     <div x-data="{
-                        open: {{ (old('bobot_kognitif', isset($event) ? $event->bobot_kognitif : '') !== '' || old('bobot_psikomotor', isset($event) ? $event->bobot_psikomotor : '') !== '') ? 'true' : 'false' }},
-                        kognitif: '{{ old('bobot_kognitif', isset($event) && $event->bobot_kognitif ? ($event->bobot_kognitif > 1 ? $event->bobot_kognitif : $event->bobot_kognitif * 100) : '') }}',
-                        psikomotor: '{{ old('bobot_psikomotor', isset($event) && $event->bobot_psikomotor ? ($event->bobot_psikomotor > 1 ? $event->bobot_psikomotor : $event->bobot_psikomotor * 100) : '') }}',
-                        afektif: '{{ old('bobot_afektif', isset($event) && $event->bobot_afektif ? ($event->bobot_afektif > 1 ? $event->bobot_afektif : $event->bobot_afektif * 100) : '') }}',
+                        open: {{ ($bobotK !== '' || $bobotP !== '' || $bobotA !== '') ? 'true' : 'false' }},
+                        kognitif: {{ \Illuminate\Support\Js::from($bobotK) }},
+                        psikomotor: {{ \Illuminate\Support\Js::from($bobotP) }},
+                        afektif: {{ \Illuminate\Support\Js::from($bobotA) }},
+                        isi(v) { return v !== null && v !== '' && !isNaN(parseFloat(v)); },
+                        get kustom() { return this.isi(this.kognitif) || this.isi(this.psikomotor) || this.isi(this.afektif); },
+                        get total() {
+                            const k = this.isi(this.kognitif) ? parseFloat(this.kognitif) : {{ $bobotDefault['k'] }};
+                            const p = this.isi(this.psikomotor) ? parseFloat(this.psikomotor) : {{ $bobotDefault['p'] }};
+                            const a = this.isi(this.afektif) ? parseFloat(this.afektif) : {{ $bobotDefault['a'] }};
+                            return Math.round((k + p + a) * 100) / 100;
+                        },
+                        get pas() { return Math.abs(this.total - 100) < 0.01; },
                         setPreset(k, p, a) {
                             this.kognitif = k;
                             this.psikomotor = p;
@@ -259,6 +290,26 @@
                                     <label class="block text-[11px] font-bold text-slate-700 mb-1">Bobot Afektif (%)</label>
                                     <input type="number" step="0.1" min="0" max="100" name="bobot_afektif" x-model="afektif" placeholder="Default: 25"
                                         class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none">
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold border"
+                                      :class="pas ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'"
+                                      role="status" aria-live="polite">
+                                    <span>Total:</span> <span class="font-mono" x-text="total + '%'"></span>
+                                    <span x-show="!pas">&mdash; harus 100%</span>
+                                </span>
+                                <span class="text-[11px] text-slate-500" x-show="!kustom">Semua kosong: memakai standar sistem {{ $bobotDefault['k'] }}:{{ $bobotDefault['p'] }}:{{ $bobotDefault['a'] }}.</span>
+                                <span class="text-[11px] text-slate-500" x-show="kustom" x-cloak>Kolom kosong dihitung memakai nilai default-nya.</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px]">
+                                <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                                    <strong class="block text-xs mb-0.5">Syarat Kelulusan</strong>
+                                    Kehadiran sesi, Posttest, dan RTL (bila diwajibkan). Tidak ikut dibobot; menentukan lulus/tidak.
+                                </div>
+                                <div class="p-2.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-900">
+                                    <strong class="block text-xs mb-0.5">Komponen Nilai Akhir</strong>
+                                    Kognitif, Psikomotor, dan Afektif. Bobot di atas hanya mengatur porsi ketiganya dalam nilai akhir.
                                 </div>
                             </div>
                         </div>

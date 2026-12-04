@@ -235,6 +235,48 @@ class AbsensiTest extends TestCase
         ]);
     }
 
+    public function test_manual_toggle_returns_the_updated_attendance_as_json(): void
+    {
+        [$admin, $event, $anggota] = $this->setupEvent();
+        $sesi = $event->sesi()->first();
+        $url = route('admin.events.absensi.toggle', [$event, $sesi, $anggota->id]);
+
+        $this->actingAs($admin)->postJson($url)
+            ->assertOk()
+            ->assertJsonStructure(['message'])
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('hadir', true)
+            ->assertJsonPath('total_hadir', 1)
+            ->assertJsonPath('waktu_scan', fn ($waktu) => is_string($waktu));
+
+        $this->postJson($url)
+            ->assertOk()
+            ->assertJsonStructure(['message'])
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('hadir', false)
+            ->assertJsonPath('total_hadir', 0)
+            ->assertJsonPath('waktu_scan', null);
+    }
+
+    public function test_presensi_session_must_belong_to_the_authorized_route_event(): void
+    {
+        [, $event] = $this->setupEvent();
+        [, $eventLain, $anggotaLain, $epLain] = $this->setupEvent();
+        $fasilitator = User::factory()->create(['role' => 'fasilitator', 'status' => 'aktif']);
+        $event->fasilitator()->attach($fasilitator);
+        $sesiId = $eventLain->sesi()->first()->id;
+
+        $this->actingAs($fasilitator)->postJson(route('admin.events.absensi.process', $event), [
+            'qr_code' => app(QrService::class)->payload($epLain),
+            'sesi_id' => $sesiId,
+        ])->assertForbidden();
+
+        $this->postJson(route('admin.events.absensi.manual', $event), [
+            'anggota_id' => $anggotaLain->id,
+            'sesi_id' => $sesiId,
+        ])->assertForbidden();
+    }
+
     public function test_bulk_all_and_copy_session_attendance(): void
     {
         [$admin, $event, $anggota, $ep] = $this->setupEvent(2);
@@ -254,6 +296,22 @@ class AbsensiTest extends TestCase
             'metode' => 'manual',
         ]);
 
+        $anggotaNonaktif = Anggota::factory()->create();
+        EventPeserta::create([
+            'event_id' => $event->id,
+            'anggota_id' => $anggotaNonaktif->id,
+            'qr_token' => app(QrService::class)->generateToken(),
+            'status_aktif' => false,
+        ]);
+        Absensi::create([
+            'event_id' => $event->id,
+            'sesi_id' => $sesi1->id,
+            'anggota_id' => $anggotaNonaktif->id,
+            'waktu_scan' => now(),
+            'scanned_by' => $admin->id,
+            'metode' => 'manual',
+        ]);
+
         // Copy dari Sesi 1 ke Sesi 2
         $this->actingAs($admin)
             ->post(route('admin.events.absensi.copy', [$event, $sesi2]), [
@@ -266,6 +324,10 @@ class AbsensiTest extends TestCase
             'sesi_id' => $sesi2->id,
             'anggota_id' => $anggota->id,
             'metode' => 'manual',
+        ]);
+        $this->assertDatabaseMissing('absensi', [
+            'sesi_id' => $sesi2->id,
+            'anggota_id' => $anggotaNonaktif->id,
         ]);
     }
 }

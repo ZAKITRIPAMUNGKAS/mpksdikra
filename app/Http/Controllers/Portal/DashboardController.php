@@ -36,6 +36,8 @@ class DashboardController extends Controller
                 'rtl_wajib' => (bool) $ep->event?->rtlSyaratKelulusan(),
                 'afektif_dibuka' => $ep->event?->isianDibuka('afektif') ?? true,
                 'angket_dibuka' => $ep->event?->isianDibuka('angket') ?? true,
+                'afektif_diadakan' => $ep->event?->isianDiadakan('afektif') ?? true,
+                'angket_diadakan' => $ep->event?->isianDiadakan('angket') ?? true,
                 'status_kelulusan' => $ep->event?->status === 'selesai'
                     ? PenilaianAkhir::where('event_id', $ep->event_id)->where('anggota_id', $anggota->id)->value('status_kelulusan')
                     : null,

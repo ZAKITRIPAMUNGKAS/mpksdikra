@@ -10,6 +10,7 @@ use App\Models\AngketItem;
 use App\Models\AngketJawaban;
 use App\Models\Event;
 use App\Models\EventPeserta;
+use App\Models\PenilaianAkhir;
 use App\Models\User;
 use App\Services\QrService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -119,6 +120,44 @@ class AksesIsianBukaTutupTest extends TestCase
             ->post(route('portal.angket.save', $this->event), ['jawaban' => [$item->id => 5]])
             ->assertSessionHas('warning');
         $this->assertSame(0, AngketJawaban::count());
+    }
+
+    public function test_nonaktif_menolak_isian_portal_dan_menghitung_ulang_bobot_afektif(): void
+    {
+        $nilai = PenilaianAkhir::create([
+            'event_id' => $this->event->id,
+            'anggota_id' => $this->pesertaUser->anggota->id,
+            'nilai_posttest' => 100,
+            'nilai_akhir' => 40,
+        ]);
+
+        foreach (['afektif', 'angket'] as $jenis) {
+            $this->actingAs($this->admin)
+                ->post(route('admin.events.akses-isian', [$this->event, $jenis]), ['status' => 'nonaktif'])
+                ->assertSessionHas('success');
+
+            $event = $this->event->fresh();
+            $this->assertFalse($event->isianDiadakan($jenis));
+            $this->assertFalse($event->isianDibuka($jenis));
+
+            $this->actingAs($this->pesertaUser)
+                ->get(route("portal.{$jenis}.index", $event))
+                ->assertRedirect(route('portal.dashboard'))
+                ->assertSessionHas('warning', fn ($pesan) => str_contains($pesan, 'tidak diadakan'));
+
+            $this->post(route("portal.{$jenis}.save", $event))
+                ->assertSessionHas('warning', fn ($pesan) => str_contains($pesan, 'tidak diadakan'));
+        }
+
+        $this->assertSame('53.33', $nilai->fresh()->nilai_akhir);
+        $this->assertDatabaseCount('afektif_jawaban', 0);
+        $this->assertDatabaseCount('angket_jawaban', 0);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.events.akses-isian', [$this->event, 'afektif']), ['status' => 'tutup'])
+            ->assertSessionHas('success');
+        $this->assertTrue($this->event->fresh()->isianDiadakan('afektif'));
+        $this->assertSame('40.00', $nilai->fresh()->nilai_akhir);
     }
 
     public function test_hanya_admin_dan_jenis_valid(): void

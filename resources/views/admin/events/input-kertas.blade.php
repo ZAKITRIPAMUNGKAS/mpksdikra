@@ -7,6 +7,9 @@
     window.tesManualRow = (kunci, awal, izin, jumlah) => ({
         val: awal || '',
         scan: null,
+        init() {
+            this.$watch('val', () => this.$dispatch('kertas-ubah'));
+        },
         isiDariScan(d) {
             const sebelum = this.val.trim();
             this.scan = Object.assign({}, d, { sebelum: sebelum && sebelum.toUpperCase().replace(/\s+/g, '') !== d.jawaban ? sebelum : '' });
@@ -40,6 +43,69 @@
             if (this.invalid) return kunci ? 'Huruf tidak valid' : 'Isi angka ' + izin.split('').join('/') + ' atau -';
             const terisi = this.bersih.length + '/' + jumlah + ' terisi';
             return kunci ? this.benar + ' benar · ' + terisi : 'rata-rata · ' + terisi;
+        },
+    });
+
+    window.draftKertas = (kunci) => ({
+        kunci,
+        dipulihkan: 0,
+        mengirim: false,
+        isian() {
+            return Array.from(this.$el.querySelectorAll('input[data-draft-aid]'));
+        },
+        init() {
+            window.addEventListener('beforeunload', (e) => {
+                if (!this.mengirim && this.adaPerubahan()) { e.preventDefault(); e.returnValue = ''; }
+            });
+            setTimeout(() => this.pulihkan(), 0);
+        },
+        adaPerubahan() {
+            return this.isian().some(i => i.value.trim() !== (i.dataset.awal || '').trim());
+        },
+        bacaDraf() {
+            try { return JSON.parse(localStorage.getItem(this.kunci) || '{}') || {}; } catch (e) { return {}; }
+        },
+        pulihkan() {
+            const draf = this.bacaDraf();
+            let n = 0;
+            this.isian().forEach(i => {
+                const d = draf[i.dataset.draftAid];
+                if (!d || typeof d.val !== 'string') return;
+                if ((d.awal || '') !== (i.dataset.awal || '')) return;
+                if (d.val === i.value) return;
+                i.value = d.val;
+                i.dispatchEvent(new Event('input', { bubbles: true }));
+                n++;
+            });
+            this.dipulihkan = n;
+            if (!n) this.simpanDraf();
+        },
+        simpanDraf() {
+            const data = {};
+            this.isian().forEach(i => {
+                if (i.value.trim() !== (i.dataset.awal || '').trim()) {
+                    data[i.dataset.draftAid] = { awal: i.dataset.awal || '', val: i.value };
+                }
+            });
+            try {
+                if (Object.keys(data).length) localStorage.setItem(this.kunci, JSON.stringify(data));
+                else localStorage.removeItem(this.kunci);
+            } catch (e) {}
+        },
+        buangDraf() {
+            if (!confirm('Buang draf yang belum disimpan dan kembalikan isian ke data tersimpan?')) return;
+            try { localStorage.removeItem(this.kunci); } catch (e) {}
+            this.isian().forEach(i => {
+                if (i.value !== (i.dataset.awal || '')) {
+                    i.value = i.dataset.awal || '';
+                    i.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            });
+            this.dipulihkan = 0;
+        },
+        kirim() {
+            this.mengirim = true;
+            try { localStorage.removeItem(this.kunci); } catch (e) {}
         },
     });
 
@@ -457,8 +523,14 @@
         @php
             $bisaDiisi = $peserta->contains(fn ($ep) => ($baris[$ep->anggota_id]['status'] ?? null) !== 'online');
         @endphp
-        <form method="POST" action="{{ $cfg['storeUrl'] }}" class="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
+        <form method="POST" action="{{ $cfg['storeUrl'] }}" class="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden"
+              x-data="draftKertas(@js('arqam-draf-kertas:'.$event->id.':'.request()->path()))"
+              @kertas-ubah.debounce.400ms="simpanDraf()" @submit="kirim()">
             @csrf
+            <div x-show="dipulihkan > 0" x-cloak class="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900" role="status">
+                <span><strong x-text="dipulihkan"></strong> baris dipulihkan dari draf yang belum disimpan di perangkat ini. Periksa lalu klik simpan.</span>
+                <button type="button" @click="buangDraf()" class="px-2.5 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 font-semibold">Buang Draf</button>
+            </div>
             @error('jawaban')
                 <div class="px-4 py-3 bg-rose-50 border-b border-rose-100 text-xs font-semibold text-rose-700">Belum ada jawaban yang diisi.</div>
             @enderror
@@ -514,7 +586,7 @@
                                     <td class="py-3 px-4 text-center font-mono font-bold text-slate-800">{{ $st['nilai'] ?? '—' }}</td>
                                 @else
                                     <td class="py-3 px-4">
-                                        <input type="text" name="jawaban[{{ $aid }}]" x-model="val"
+                                        <input type="text" name="jawaban[{{ $aid }}]" x-model="val" data-draft-aid="{{ $aid }}" data-awal="{{ $awal }}"
                                                autocomplete="off" spellcheck="false" autocapitalize="characters"
                                                placeholder="{{ str_repeat('·', min(40, $cfg['jumlah'])) }}"
                                                class="w-full min-w-[260px] px-3 py-2 font-mono text-sm uppercase tracking-[0.25em] bg-slate-50/60 border rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition"
@@ -556,7 +628,7 @@
                 </table>
             </div>
             <div class="px-4 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                <p class="text-xs text-slate-500">Hanya baris yang baru diisi atau diubah yang disimpan. Jika ada baris yang salah, tidak ada yang disimpan.</p>
+                <p class="text-xs text-slate-500">Hanya baris yang baru diisi atau diubah yang disimpan. Jika ada baris yang salah, tidak ada yang disimpan. Isian belum tersimpan otomatis disimpan sebagai draf di perangkat ini.</p>
                 @if($bisaDiisi)
                     <button class="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg shadow-2xs transition">{{ $cfg['simpanLabel'] }}</button>
                 @else

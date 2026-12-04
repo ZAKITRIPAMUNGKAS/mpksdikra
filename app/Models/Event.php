@@ -131,7 +131,14 @@ class Event extends Model
     {
         abort_unless(in_array($jenis, self::ISIAN_BUKA_TUTUP, true), 404);
 
-        return ($this->{$jenis.'_status'} ?? 'aktif') !== 'tutup';
+        return ($this->{$jenis.'_status'} ?? 'aktif') === 'aktif';
+    }
+
+    public function isianDiadakan(string $jenis): bool
+    {
+        abort_unless(in_array($jenis, self::ISIAN_BUKA_TUTUP, true), 404);
+
+        return ($this->{$jenis.'_status'} ?? 'aktif') !== 'nonaktif';
     }
 
     /**

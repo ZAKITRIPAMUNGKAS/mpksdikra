@@ -248,6 +248,19 @@ class NilaiService
         $psikomotor = ((float) $p->nilai_psikomotor * $keaktifanCfg['bobot_rubrik'])
             + ((float) $p->nilai_keaktifan * $keaktifanCfg['bobot_keaktifan']);
 
+        if (! $event->isianDiadakan('afektif')) {
+            if ($bobot['kognitif'] + $bobot['psikomotor'] <= 0) {
+                $standar = (new Event)->getBobotKomposisi();
+                $bobot['kognitif'] = $standar['kognitif'];
+                $bobot['psikomotor'] = $standar['psikomotor'];
+            }
+
+            $bobotEfektif = $bobot['kognitif'] + $bobot['psikomotor'];
+            $bobot['kognitif'] /= $bobotEfektif;
+            $bobot['psikomotor'] /= $bobotEfektif;
+            $bobot['afektif'] = 0.0;
+        }
+
         $nilaiAkhir = ($kognitif * $bobot['kognitif'])
             + ($psikomotor * $bobot['psikomotor'])
             + ((float) $p->nilai_afektif * $bobot['afektif']);

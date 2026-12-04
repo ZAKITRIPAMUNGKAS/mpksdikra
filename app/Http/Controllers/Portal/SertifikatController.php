@@ -25,7 +25,7 @@ class SertifikatController extends Controller
             ->first();
 
         abort_unless($event->status === 'selesai', 403, 'Sertifikat tersedia setelah event selesai.');
-        abort_unless($nilai && $nilai->status_kelulusan !== 'Tidak Lulus', 403, 'Sertifikat hanya untuk peserta yang lulus.');
+        abort_unless($nilai && in_array($nilai->status_kelulusan, ['Lulus', 'Lulus Bersyarat'], true), 403, 'Sertifikat hanya untuk peserta yang lulus.');
 
         $ep->load('anggota');
         $event->load(['sesi', 'fasilitator']);

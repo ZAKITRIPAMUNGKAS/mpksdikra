@@ -11,6 +11,7 @@ use App\Services\NilaiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class PsikomotorController extends Controller
@@ -72,7 +73,13 @@ class PsikomotorController extends Controller
             'skor_maks' => ['required', 'integer', 'min:2', 'max:10'],
         ]);
 
-        PsikomotorTemplate::create(array_merge($data, ['event_id' => $event->id]));
+        DB::transaction(function () use ($event, $data) {
+            $terkunci = Event::lockForUpdate()->findOrFail($event->id);
+            $terkunci->psikomotorTemplate()->create($data);
+            if (! $terkunci->penilaian_tanpa_praktik) {
+                $this->nilai->hitungUlang($terkunci);
+            }
+        }, 3);
 
         return response()->json(['status' => 'success']);
     }
@@ -83,7 +90,13 @@ class PsikomotorController extends Controller
             abort(403);
         }
 
-        $template->delete();
+        DB::transaction(function () use ($event, $template) {
+            $terkunci = Event::lockForUpdate()->findOrFail($event->id);
+            $terkunci->psikomotorTemplate()->findOrFail($template->id)->delete();
+            if (! $terkunci->penilaian_tanpa_praktik) {
+                $this->nilai->hitungUlang($terkunci);
+            }
+        }, 3);
 
         return response()->json(['status' => 'success']);
     }
@@ -93,24 +106,33 @@ class PsikomotorController extends Controller
         $data = $request->validate([
             'anggota_id' => ['required', 'integer'],
             'scores' => ['required', 'array'],
-            'scores.*.template_id' => ['required', 'integer'],
+            'scores.*.template_id' => ['required', 'integer', 'distinct'],
             'scores.*.skor' => ['required', 'integer', 'min:1', 'max:10'],
         ]);
 
-        $templateIds = PsikomotorTemplate::where('event_id', $event->id)->pluck('skor_maks', 'id');
+        DB::transaction(function () use ($event, $data) {
+            $terkunci = Event::lockForUpdate()->findOrFail($event->id);
+            if (! $terkunci->pesertaAktif()->where('anggota_id', $data['anggota_id'])->lockForUpdate()->first()) {
+                throw ValidationException::withMessages(['anggota_id' => 'Penilaian hanya tersedia untuk peserta aktif kegiatan ini.']);
+            }
 
-        DB::transaction(function () use ($event, $data, $templateIds) {
-            foreach ($data['scores'] as $s) {
-                $tid = (int) $s['template_id'];
-                if (! $templateIds->has($tid) || (int) $s['skor'] > $templateIds[$tid]) {
-                    continue;
+            $templateIds = $terkunci->psikomotorTemplate()->pluck('skor_maks', 'id');
+            foreach ($data['scores'] as $index => $s) {
+                $maks = $templateIds->get((int) $s['template_id']);
+                if ($maks === null) {
+                    throw ValidationException::withMessages(["scores.$index.template_id" => 'Rubrik tidak tersedia di kegiatan ini.']);
                 }
+                if ((int) $s['skor'] > $maks) {
+                    throw ValidationException::withMessages(["scores.$index.skor" => "Nilai rubrik maksimal $maks."]);
+                }
+            }
 
+            foreach ($data['scores'] as $s) {
                 PsikomotorNilai::updateOrCreate(
                     [
                         'event_id' => $event->id,
                         'anggota_id' => (int) $data['anggota_id'],
-                        'template_id' => $tid,
+                        'template_id' => (int) $s['template_id'],
                     ],
                     [
                         'skor' => (int) $s['skor'],
@@ -119,8 +141,8 @@ class PsikomotorController extends Controller
                 );
             }
 
-            $this->nilai->hitungUlangPeserta($event, (int) $data['anggota_id']);
-        });
+            $this->nilai->hitungUlangPeserta($terkunci, (int) $data['anggota_id']);
+        }, 3);
 
         return response()->json(['status' => 'success']);
     }

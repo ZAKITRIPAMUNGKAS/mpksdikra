@@ -11,6 +11,11 @@ return [
         'ngain_dalam_kognitif' => 0.30,
     ],
 
+    'penilaian_tanpa_praktik' => [
+        'ngain_dalam_na' => 0.05,
+        'presensi_dalam_psikomotor' => 0.60,
+    ],
+
     'keaktifan' => [
         'bonus_maks' => 10.0,
         'bobot_rubrik' => 0.90,

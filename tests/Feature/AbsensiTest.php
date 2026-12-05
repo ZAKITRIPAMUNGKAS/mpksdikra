@@ -8,6 +8,7 @@ use App\Models\Event;
 use App\Models\EventPeserta;
 use App\Models\EventSesi;
 use App\Models\PenilaianAkhir;
+use App\Models\SesiTes;
 use App\Models\User;
 use App\Services\QrService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -169,6 +170,39 @@ class AbsensiTest extends TestCase
         $p = PenilaianAkhir::where('event_id', $event->id)->where('anggota_id', $anggota->id)->first();
         $this->assertSame('100.00', $p->nilai_kehadiran);
         $this->assertSame('Lulus', $p->status_kelulusan);
+    }
+
+    public function test_scan_presensi_penuh_tetap_memeriksa_posttest(): void
+    {
+        [$admin, $event, $anggota, $ep] = $this->setupEvent(1);
+        SesiTes::create(['event_id' => $event->id, 'tipe' => 'posttest', 'durasi_menit' => 30, 'is_aktif' => true]);
+
+        $this->actingAs($admin)->postJson(route('admin.events.absensi.process', $event), [
+            'qr_code' => app(QrService::class)->payload($ep), 'sesi_id' => $event->sesi()->firstOrFail()->id,
+        ])->assertOk()->assertJsonPath('status', 'success');
+
+        $nilai = PenilaianAkhir::where('event_id', $event->id)->where('anggota_id', $anggota->id)->sole();
+        $this->assertSame('100.00', $nilai->nilai_kehadiran);
+        $this->assertSame('Lulus Bersyarat', $nilai->status_kelulusan);
+    }
+
+    public function test_perubahan_jumlah_sesi_menyegarkan_status_pada_mode_standar(): void
+    {
+        [$admin, $event, $anggota, $ep] = $this->setupEvent(1);
+        $awal = $event->sesi()->firstOrFail();
+        $this->actingAs($admin)->postJson(route('admin.events.absensi.process', $event), [
+            'qr_code' => app(QrService::class)->payload($ep), 'sesi_id' => $awal->id,
+        ])->assertOk();
+        $nilai = PenilaianAkhir::where('event_id', $event->id)->where('anggota_id', $anggota->id)->sole();
+
+        $this->post(route('admin.events.sesi.store', $event), ['nama_sesi' => 'Sesi Tambahan', 'jenis' => 'materi'])->assertRedirect();
+        $this->assertSame('50.00', $nilai->refresh()->nilai_kehadiran);
+        $this->assertSame('Tidak Lulus', $nilai->status_kelulusan);
+
+        $this->delete(route('admin.events.sesi.destroy', [$event, $awal]))->assertRedirect();
+        $this->delete(route('admin.events.sesi.destroy', [$event, $event->sesi()->sole()]))->assertRedirect();
+        $this->assertSame('0.00', $nilai->refresh()->nilai_kehadiran);
+        $this->assertSame('Tidak Lulus', $nilai->status_kelulusan);
     }
 
     public function test_admin_can_cancel_or_void_attendance(): void

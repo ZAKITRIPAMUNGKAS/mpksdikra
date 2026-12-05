@@ -124,6 +124,8 @@
                         Verifikasi Sertifikat<br>
                         @if($nilai->verification_hash)
                             <span style="font-family: monospace; color: #334155;">{{ substr($nilai->verification_hash, 0, 16) }}</span>
+                        @else
+                            Kode verifikasi belum tersedia.
                         @endif
                     </div>
                 </td>

@@ -2,10 +2,19 @@
 
 namespace Tests\Feature;
 
+use App\Exports\LaporanEventExport;
+use App\Models\Absensi;
+use App\Models\AfektifButir;
+use App\Models\AfektifJawaban;
+use App\Models\AfektifSubAspek;
 use App\Models\Anggota;
 use App\Models\Event;
 use App\Models\EventPeserta;
+use App\Models\EventSesi;
+use App\Models\Keaktifan;
 use App\Models\PenilaianAkhir;
+use App\Models\PsikomotorNilai;
+use App\Models\PsikomotorTemplate;
 use App\Models\User;
 use App\Services\NilaiService;
 use App\Services\QrService;
@@ -15,6 +24,131 @@ use Tests\TestCase;
 class EventBobotAndBeritaAcaraTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_admin_bisa_mengaktifkan_penilaian_tanpa_praktik_dan_menghitung_ulang(): void
+    {
+        $admin = $this->createAdmin();
+        $data = [
+            'nama_event' => 'BA Tanpa Praktik', 'tanggal_mulai' => '2026-12-05', 'tanggal_selesai' => '2026-12-06',
+            'status' => 'selesai', 'bobot_kognitif' => 0.35, 'bobot_psikomotor' => 0.40, 'bobot_afektif' => 0.25,
+        ];
+        $event = Event::create($data + ['created_by' => $admin->id]);
+        $anggota = Anggota::factory()->create();
+        $kunci = ['event_id' => $event->id, 'anggota_id' => $anggota->id];
+        $peserta = EventPeserta::create($kunci + ['qr_token' => app(QrService::class)->generateToken(), 'status_aktif' => true]);
+        $nilai = PenilaianAkhir::create($kunci + ['nilai_pretest' => 40, 'nilai_posttest' => 80]);
+        $aspek = AfektifSubAspek::create(['event_id' => $event->id, 'nama_sub_aspek' => 'Sikap', 'urutan' => 1, 'aktif' => true]);
+        $butir = AfektifButir::create(['sub_aspek_id' => $aspek->id, 'teks_butir' => 'Disiplin', 'is_positif' => true, 'urutan' => 1]);
+        AfektifJawaban::create($kunci + ['butir_id' => $butir->id, 'skor' => 3]);
+        foreach (range(1, 4) as $i) {
+            $sesi = EventSesi::create(['event_id' => $event->id, 'nama_sesi' => 'Materi '.$i, 'urutan' => $i, 'jenis' => 'materi']);
+            if ($i < 4) {
+                Absensi::create($kunci + ['sesi_id' => $sesi->id, 'waktu_scan' => now(), 'scanned_by' => $admin->id, 'metode' => 'qr']);
+            }
+        }
+        for ($i = 0; $i < 5; $i++) {
+            Keaktifan::create($kunci + ['jenis' => 'tanya', 'dicatat_oleh' => $admin->id]);
+        }
+
+        $pengaturan = route('admin.events.update', $event);
+        $this->actingAs($admin)->put($pengaturan, $data + ['penilaian_tanpa_praktik' => 1])
+            ->assertRedirect(route('admin.events.show', $event));
+
+        $this->assertTrue($event->refresh()->penilaian_tanpa_praktik);
+        $this->assertSame('65.00', $nilai->refresh()->nilai_psikomotor);
+        $this->assertSame('67.00', $nilai->nilai_akhir);
+        $this->assertSame('Lulus Bersyarat', $nilai->status_kelulusan);
+        $this->get(route('admin.events.edit', $event))->assertOk()
+            ->assertSee('name="penilaian_tanpa_praktik"', false)->assertSee('value="1" selected', false);
+        $this->get(route('admin.events.ranking', $event))->assertOk()
+            ->assertSee('60% Presensi + 40% Keaktifan')->assertSee('5% dari NA')->assertSee('67.00');
+        $this->get(route('admin.events.presentasi', $event))->assertOk()
+            ->assertSee('60% Presensi + 40% Keaktifan')->assertSee('85% rata-rata Pretest dan Posttest');
+
+        $this->post(route('admin.events.akses-isian', [$event, 'afektif']), ['status' => 'nonaktif'])->assertRedirect();
+        $this->assertSame('62.84', $nilai->refresh()->nilai_akhir);
+        $this->assertStringContainsString('5% dari NA', (new LaporanEventExport($event->id))->view()->render());
+
+        $this->post(route('admin.events.akses-isian', [$event, 'afektif']), ['status' => 'aktif'])->assertRedirect();
+        $this->postJson(route('admin.events.absensi.process', $event), [
+            'qr_code' => app(QrService::class)->payload($peserta), 'sesi_id' => $sesi->id,
+        ])->assertOk()->assertJsonPath('status', 'success');
+        $this->assertSame('80.00', $nilai->refresh()->nilai_psikomotor);
+        $this->assertSame('72.00', $nilai->nilai_akhir);
+
+        $this->post(route('admin.events.sesi.store', $event), ['nama_sesi' => 'Sesi tambahan', 'jenis' => 'sholat'])->assertRedirect();
+        $this->assertSame('68.00', $nilai->refresh()->nilai_psikomotor);
+        foreach ($event->sesi()->get() as $sesi) {
+            $this->delete(route('admin.events.sesi.destroy', [$event, $sesi]))->assertRedirect();
+        }
+        $this->assertSame('0.00', $nilai->refresh()->nilai_kehadiran);
+        $this->assertSame('20.00', $nilai->nilai_psikomotor);
+
+        $this->put($pengaturan, $data + ['penilaian_tanpa_praktik' => 0])->assertRedirect();
+        $this->assertFalse($event->refresh()->penilaian_tanpa_praktik);
+        $this->assertSame('0.00', $nilai->refresh()->nilai_psikomotor);
+        $this->assertSame('47.35', $nilai->nilai_akhir);
+    }
+
+    public function test_ngain_membedakan_peringkat_ketika_rubrik_kosong_dan_presensi_berbeda(): void
+    {
+        $admin = $this->createAdmin();
+        $event = Event::create([
+            'nama_event' => 'Audit Nilai', 'tanggal_mulai' => now(), 'tanggal_selesai' => now(),
+            'status' => 'selesai', 'created_by' => $admin->id,
+            'bobot_kognitif' => 0.35, 'bobot_psikomotor' => 0.40, 'bobot_afektif' => 0.25,
+        ]);
+        $sesi = collect(range(1, 4))->map(fn ($i) => EventSesi::create([
+            'event_id' => $event->id, 'nama_sesi' => 'Materi '.$i, 'urutan' => $i, 'jenis' => 'materi',
+        ]));
+        PsikomotorTemplate::create(['event_id' => $event->id, 'nama_aspek' => 'Praktik salat', 'jenis' => 'ibadah', 'skor_maks' => 4]);
+        $aspek = AfektifSubAspek::create(['event_id' => $event->id, 'nama_sub_aspek' => 'Sikap', 'urutan' => 1, 'aktif' => true]);
+        $butir = AfektifButir::create(['sub_aspek_id' => $aspek->id, 'teks_butir' => 'Disiplin', 'is_positif' => true, 'urutan' => 1]);
+
+        $peserta = collect([40 => 3, 60 => 4])->map(function ($jumlahHadir, $pretest) use ($admin, $event, $sesi, $butir) {
+            $anggota = Anggota::factory()->create();
+            $kunci = ['event_id' => $event->id, 'anggota_id' => $anggota->id];
+            EventPeserta::create($kunci + ['qr_token' => app(QrService::class)->generateToken(), 'status_aktif' => true]);
+            PenilaianAkhir::create($kunci + ['nilai_pretest' => $pretest, 'nilai_posttest' => 80]);
+            AfektifJawaban::create($kunci + ['butir_id' => $butir->id, 'skor' => 3]);
+            foreach ($sesi->take($jumlahHadir) as $item) {
+                Absensi::create($kunci + ['sesi_id' => $item->id, 'waktu_scan' => now(), 'scanned_by' => $admin->id, 'metode' => 'qr']);
+            }
+            for ($i = 0; $i < 5; $i++) {
+                Keaktifan::create($kunci + ['jenis' => 'tanya', 'dicatat_oleh' => $admin->id]);
+            }
+
+            return $anggota->id;
+        });
+
+        [$pertama, $kedua] = app(NilaiService::class)->rankingAktif($event)->all();
+        $this->assertSame($peserta[40], $pertama->anggota_id);
+        $this->assertSame($peserta[60], $kedua->anggota_id);
+        $this->assertSame(['75.00', '100.00'], [$pertama->nilai_kehadiran, $kedua->nilai_kehadiran]);
+        $this->assertSame(['Lulus Bersyarat', 'Lulus'], [$pertama->status_kelulusan, $kedua->status_kelulusan]);
+        $this->assertSame([0.667, 0.5], [$pertama->n_gain, $kedua->n_gain]);
+        $this->assertSame(['0.00', '0.00'], [$pertama->nilai_psikomotor, $kedua->nilai_psikomotor]);
+        $this->assertSame(['47.35', '45.60'], [$pertama->nilai_akhir, $kedua->nilai_akhir]);
+
+        $this->actingAs($admin)->get(route('admin.events.ranking', $event))->assertOk()
+            ->assertSee('35% Kognitif')->assertSee('40% Psikomotor')->assertSee('10,5% dari NA');
+
+        $rubrikOutbound = PsikomotorTemplate::create(['event_id' => $event->id, 'nama_aspek' => 'Kerja sama', 'jenis' => 'outbound', 'skor_maks' => 4]);
+        PsikomotorNilai::create([
+            'event_id' => $event->id, 'anggota_id' => $peserta[40], 'template_id' => $rubrikOutbound->id,
+            'skor' => 4, 'dinilai_oleh' => $admin->id,
+        ]);
+        $teratas = app(NilaiService::class)->rankingAktif($event)->first();
+        $this->assertSame('50.00', $teratas->nilai_psikomotor);
+        $this->assertSame('65.35', $teratas->nilai_akhir);
+
+        $event->update(['afektif_status' => 'nonaktif']);
+        $rumusExcel = (new LaporanEventExport($event->id))->view()->render();
+        $this->assertStringContainsString('46,67% Kognitif', $rumusExcel);
+        $this->assertStringContainsString('53,33% Psikomotor', $rumusExcel);
+        $this->assertStringContainsString('14% dari NA', $rumusExcel);
+        $this->assertStringNotContainsString('25% Afektif', $rumusExcel);
+    }
 
     private function createAdmin(): User
     {

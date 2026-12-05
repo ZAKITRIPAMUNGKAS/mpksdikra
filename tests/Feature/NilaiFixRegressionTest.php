@@ -192,6 +192,32 @@ class NilaiFixRegressionTest extends TestCase
         $this->assertSame(-0.333, $service->rankingAktif($this->event)->sole()->n_gain);
     }
 
+    public function test_kontribusi_ngain_dibatasi_sesuai_bobot_tanpa_mengubah_indeks_asli(): void
+    {
+        $peserta = $this->peserta('Peserta N-Gain');
+        $nilai = $this->nilai($peserta);
+        $nilai->update(['nilai_pretest' => 98.89]);
+        PesertaTesMulai::create([
+            'event_id' => $this->event->id, 'anggota_id' => $peserta->anggota_id,
+            'tipe' => 'posttest', 'sumber' => 'manual', 'waktu_mulai' => now(), 'waktu_selesai' => now(),
+        ]);
+
+        $service = app(NilaiService::class);
+        $service->hitungUlang($this->event);
+        $this->assertSame('-12.00', $nilai->refresh()->nilai_akhir);
+
+        $this->event->update(['penilaian_tanpa_praktik' => true]);
+        $service->hitungUlang($this->event);
+        $this->assertSame('9.01', $nilai->refresh()->nilai_akhir);
+        $hasil = $service->rankingAktif($this->event)->sole();
+        $this->assertSame('9.01', $hasil->nilai_akhir);
+        $this->assertSame(-89.09, $hasil->n_gain);
+
+        $this->event->update(['afektif_status' => 'nonaktif']);
+        $service->hitungUlang($this->event);
+        $this->assertSame('17.25', $nilai->refresh()->nilai_akhir);
+    }
+
     private function anggota(string $nama): Anggota
     {
         $user = User::factory()->create(['role' => 'anggota', 'status' => 'aktif']);

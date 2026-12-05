@@ -4,8 +4,6 @@
     <meta charset="utf-8">
     <title>Laporan Hasil Evaluasi Perkaderan — {{ $event->nama_event }}</title>
     @php
-        $bobot = $event->getBobotKomposisi();
-        $persen = fn ($v) => rtrim(rtrim(number_format($v * 100, 1, ',', ''), '0'), ',');
         $totalBelum = $totalPeserta - $totalLulus - $totalBersyarat - $totalTidakLulus;
 
         // Penandatangan & TTD mengikuti pengaturan sertifikat kegiatan.
@@ -169,8 +167,7 @@
     {{-- 5. Pedoman nilai --}}
     <div class="pedoman">
         <b class="j">Pedoman Nilai &amp; Kelulusan</b><br>
-        1. <b>Nilai Akhir (NA)</b> = {{ $persen($bobot['kognitif']) }}% Kognitif ({{ $persen($bobot['posttest_dalam_kognitif']) }}% Posttest + {{ $persen($bobot['ngain_dalam_kognitif']) }}% N-Gain)
-        + {{ $persen($bobot['psikomotor']) }}% Psikomotor + {{ $persen($bobot['afektif']) }}% Afektif{{ $bobot['keaktifan'] > 0 ? ' + '.$persen($bobot['keaktifan']).'% Keaktifan' : '' }}.<br>
+        1. @include('admin.events.partials.rumus-nilai-akhir')<br>
         @if($event->rtlSyaratKelulusan())
         2. <b>Lulus</b>: presensi 100%, menyelesaikan Posttest, dan menyerahkan RTL. <b>Lulus Bersyarat</b>: presensi 75&ndash;99% atau RTL/Posttest masih dalam proses. <b>Tidak Lulus</b>: presensi &lt; 75%.
         @else

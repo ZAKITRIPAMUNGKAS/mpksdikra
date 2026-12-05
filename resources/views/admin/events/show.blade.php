@@ -1835,7 +1835,7 @@
                                 <th class="py-2 px-3">Cabang (PCM)</th>
                                 <th class="py-2 px-2 text-center">Posttest</th>
                                 <th class="py-2 px-2 text-center">Afektif</th>
-                                <th class="py-2 px-2 text-center">Psikomotor</th>
+                                <th class="py-2 px-2 text-center">{{ $event->penilaian_tanpa_praktik ? 'Psikomotor' : 'Praktik' }}</th>
                                 <th class="py-2 px-2 text-center">Presensi</th>
                                 <th class="py-2 px-3 text-center">NA</th>
                                 <th class="py-2 px-3">Status Kelulusan</th>

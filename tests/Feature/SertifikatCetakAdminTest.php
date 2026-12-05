@@ -159,4 +159,12 @@ class SertifikatCetakAdminTest extends TestCase
             ->get(route('portal.sertifikat.download', $this->event))
             ->assertForbidden();
     }
+
+    public function test_sertifikat_satuan_menolak_peserta_nonaktif(): void
+    {
+        $peserta = $this->ep['Ahmad Lulus'];
+        $peserta->update(['status_aktif' => false]);
+
+        $this->actingAs($this->admin)->get(route('admin.events.certificate', [$this->event, $peserta]))->assertNotFound();
+    }
 }

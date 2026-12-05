@@ -231,6 +231,8 @@
                         ];
                     @endphp
                     <div x-data="{
+                        modePenilaian: @js((int) old('penilaian_tanpa_praktik', $event->penilaian_tanpa_praktik ?? false)),
+                        get tanpaPraktik() { return this.modePenilaian === 1; },
                         open: {{ ($bobotK !== '' || $bobotP !== '' || $bobotA !== '') ? 'true' : 'false' }},
                         kognitif: {{ \Illuminate\Support\Js::from($bobotK) }},
                         psikomotor: {{ \Illuminate\Support\Js::from($bobotP) }},
@@ -255,7 +257,16 @@
                             this.afektif = '';
                         }
                     }" class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50">
-                        <button type="button" @click="open = !open" class="w-full px-4 py-3 bg-slate-50 flex items-center justify-between text-left hover:bg-slate-100 transition">
+                        <div class="px-4 py-3 border-b border-slate-200">
+                            <label for="penilaian_tanpa_praktik" class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5">Mode penilaian</label>
+                            <select id="penilaian_tanpa_praktik" name="penilaian_tanpa_praktik" x-model.number="modePenilaian" class="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-sm">
+                                <option value="0" @selected(!old('penilaian_tanpa_praktik', $event->penilaian_tanpa_praktik ?? false))>Standar dengan rubrik praktik</option>
+                                <option value="1" @selected(old('penilaian_tanpa_praktik', $event->penilaian_tanpa_praktik ?? false))>Tanpa penilaian praktik</option>
+                            </select>
+                            <p x-show="tanpaPraktik" class="mt-2 text-xs text-slate-600" x-cloak>Psikomotor memakai 60% presensi dan 40% keaktifan. Kognitif, Psikomotor, dan Afektif (bila diadakan) dibobot sama rata. N-Gain menyumbang 5% nilai akhir.</p>
+                            @error('penilaian_tanpa_praktik')<p class="mt-1 text-xs text-rose-700">{{ $message }}</p>@enderror
+                        </div>
+                        <button type="button" x-show="!tanpaPraktik" @click="open = !open" class="w-full px-4 py-3 bg-slate-50 flex items-center justify-between text-left hover:bg-slate-100 transition">
                             <div class="flex items-center gap-2">
                                 <span class="text-xs sm:text-sm font-bold text-slate-800">⚖️ Kustomisasi Bobot Nilai Akhir (Opsional)</span>
                                 <span class="text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold" x-text="open ? 'Tutup' : 'Sesuaikan'"></span>
@@ -264,7 +275,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
                             </svg>
                         </button>
-                        <div x-show="open" class="p-4 bg-white border-t border-slate-200 space-y-3">
+                        <fieldset x-show="open && !tanpaPraktik" :disabled="tanpaPraktik" class="p-4 bg-white border-t border-slate-200 space-y-3">
                             <p class="text-xs text-slate-500">
                                 Standar default sistem: <strong>Kognitif 40%</strong> (70% Posttest + 30% N-Gain), <strong>Psikomotor 35%</strong> (90% Rubrik + 10% Keaktifan), <strong>Afektif 25%</strong>. Kosongkan jika ingin menggunakan standar sistem.
                             </p>
@@ -312,7 +323,7 @@
                                     Kognitif, Psikomotor, dan Afektif. Bobot di atas hanya mengatur porsi ketiganya dalam nilai akhir.
                                 </div>
                             </div>
-                        </div>
+                        </fieldset>
                     </div>
 
                     {{-- Toggle RTL wajib --}}

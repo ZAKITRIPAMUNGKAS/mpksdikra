@@ -100,7 +100,7 @@
         </tr>
         <tr>
             <td colspan="15" style="font-size: 8pt; font-style: italic; color: #64748b;">
-                * NA = 40% Kognitif (70% Posttest + 30% N-Gain) + 35% Psikomotor (90% Praktik + 10% Keaktifan) + 25% Afektif. Kehadiran minimal 75%.
+                * @include('admin.events.partials.rumus-nilai-akhir') Kehadiran minimal 75% untuk Lulus Bersyarat.
             </td>
         </tr>
         @if($tesKertas->isNotEmpty())

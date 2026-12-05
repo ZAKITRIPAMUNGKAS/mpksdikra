@@ -75,21 +75,45 @@ class AuditE2ePerbaikanTest extends TestCase
             ->assertDontSee($a->nik);
     }
 
-    public function test_qr_verifikasi_menolak_hash_tidak_valid_tidak_lulus_dan_kegiatan_belum_selesai(): void
+    public function test_qr_verifikasi_menolak_hash_tidak_valid_dan_peserta_tidak_lulus(): void
     {
         $admin = $this->admin();
         $selesai = $this->event($admin);
         [, $tl] = $this->peserta($selesai);
         PenilaianAkhir::create(['event_id' => $selesai->id, 'anggota_id' => $tl->id, 'status_kelulusan' => 'Tidak Lulus', 'verification_hash' => hash('sha256', 'tl')]);
 
-        $berjalan = $this->event($admin, ['status' => 'berlangsung', 'nama_event' => 'Masih Berjalan']);
-        [, $b] = $this->peserta($berjalan);
-        PenilaianAkhir::create(['event_id' => $berjalan->id, 'anggota_id' => $b->id, 'status_kelulusan' => 'Lulus', 'verification_hash' => hash('sha256', 'jalan')]);
-
-        foreach ([hash('sha256', 'tl'), hash('sha256', 'jalan'), str_repeat('a', 64), 'bukan-hash<script>'] as $h) {
+        foreach ([hash('sha256', 'tl'), str_repeat('a', 64), 'bukan-hash<script>'] as $h) {
             $this->get('/?verify='.urlencode($h))->assertOk()->assertSee('Sertifikat tidak ditemukan')->assertDontSee('<script>', false);
         }
+        $this->get('/?verify=')->assertOk()->assertSee('Sertifikat tidak ditemukan');
+        $this->get('/?verify[]=tidak-valid')->assertOk()->assertSee('Sertifikat tidak ditemukan');
         $this->get('/')->assertOk()->assertDontSee('data-verifikasi-sertifikat', false);
+    }
+
+    public function test_qr_pracetak_menunggu_finalisasi_dan_tetap_berlaku_setelah_hitung_ulang(): void
+    {
+        $event = $this->event($this->admin(), ['status' => 'berlangsung']);
+        [, $anggota, $peserta] = $this->peserta($event, ['nama_lengkap' => 'Peserta QR Pracetak']);
+        $hash = hash('sha256', 'hash-yang-sudah-tercetak');
+        $nilai = PenilaianAkhir::create([
+            'event_id' => $event->id, 'anggota_id' => $anggota->id,
+            'status_kelulusan' => 'Tidak Lulus', 'verification_hash' => $hash,
+        ]);
+        $url = '/?verify='.$hash;
+
+        $this->get($url)->assertOk()->assertSee('Verifikasi menunggu finalisasi kegiatan')
+            ->assertDontSee('Peserta QR Pracetak');
+
+        $event->update(['status' => 'selesai']);
+        app(NilaiService::class)->hitungUlang($event);
+        $this->assertSame($hash, $nilai->refresh()->verification_hash);
+        $this->get($url)->assertSee('Sertifikat tidak ditemukan');
+
+        $nilai->update(['status_kelulusan' => 'Lulus Bersyarat']);
+        $this->get($url)->assertSee('Sertifikat ASLI dan terdaftar')->assertSee('Peserta QR Pracetak');
+
+        $peserta->update(['status_aktif' => false]);
+        $this->get($url)->assertSee('Sertifikat tidak ditemukan')->assertDontSee('Peserta QR Pracetak');
     }
 
     // P-02 / P-03 / P-04 ---------------------------------------------------

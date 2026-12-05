@@ -6,6 +6,7 @@ use App\Models\Absensi;
 use App\Models\EventPeserta;
 use App\Models\EventSesi;
 use App\Models\PenilaianAkhir;
+use Illuminate\Support\Facades\DB;
 
 class AbsensiService
 {
@@ -57,19 +58,23 @@ class AbsensiService
 
     private function record(EventSesi $sesi, EventPeserta $ep, int $scannedBy, string $metode): array
     {
-        $presensi = Absensi::firstOrCreate([
-            'sesi_id' => $sesi->id,
-            'anggota_id' => $ep->anggota_id,
-        ], [
-            'event_id' => $sesi->event_id,
-            'waktu_scan' => now(),
-            'scanned_by' => $scannedBy,
-            'metode' => $metode,
-        ]);
+        $presensi = DB::transaction(function () use ($sesi, $ep, $scannedBy, $metode) {
+            $presensi = Absensi::firstOrCreate([
+                'sesi_id' => $sesi->id,
+                'anggota_id' => $ep->anggota_id,
+            ], [
+                'event_id' => $sesi->event_id,
+                'waktu_scan' => now(),
+                'scanned_by' => $scannedBy,
+                'metode' => $metode,
+            ]);
 
-        if ($presensi->wasRecentlyCreated) {
-            $this->recalculateAttendance($sesi->event_id, $ep->anggota_id);
-        }
+            if ($presensi->wasRecentlyCreated) {
+                app(NilaiService::class)->hitungUlangPeserta($sesi->event, $ep->anggota_id);
+            }
+
+            return $presensi;
+        }, 3);
 
         return [
             'status' => $presensi->wasRecentlyCreated ? 'success' : 'duplicate',
@@ -79,11 +84,11 @@ class AbsensiService
         ];
     }
 
-    public function recalculateAttendance(int $eventId, int $anggotaId): float
+    public function recalculateAttendance(int $eventId, int $anggotaId, bool $nolJikaTanpaSesi = false): float
     {
         $totalSesi = EventSesi::where('event_id', $eventId)->count();
 
-        if ($totalSesi === 0) {
+        if ($totalSesi === 0 && ! $nolJikaTanpaSesi) {
             return 0.0;
         }
 
@@ -92,7 +97,7 @@ class AbsensiService
             ->distinct('sesi_id')
             ->count('sesi_id');
 
-        $persen = round(($hadir / $totalSesi) * 100, 2);
+        $persen = $totalSesi > 0 ? round(($hadir / $totalSesi) * 100, 2) : 0.0;
 
         PenilaianAkhir::updateOrCreate(
             ['event_id' => $eventId, 'anggota_id' => $anggotaId],

@@ -54,13 +54,18 @@
                     </dl>
                     <p class="mt-4 text-[11px] text-slate-500">Diterbitkan oleh MPKSDI PDM Karanganyar melalui Sistem Perkaderan Baitul Arqam.</p>
                 </div>
+            @elseif($menungguFinalisasi)
+                <div class="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 sm:p-5">
+                    <p class="font-black text-base sm:text-lg text-amber-900">Verifikasi menunggu finalisasi kegiatan</p>
+                    <p class="mt-2 text-sm text-amber-900">Pindai kembali QR ini setelah panitia menyelesaikan kegiatan dan menetapkan hasil kelulusan.</p>
+                </div>
             @else
                 <div class="rounded-xl border-2 border-rose-300 bg-rose-50 p-4 sm:p-5">
                     <p class="flex items-center gap-2 text-rose-800 font-black text-base sm:text-lg">
                         <svg class="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" d="M6 18L18 6M6 6l12 12"/></svg>
                         Sertifikat tidak ditemukan
                     </p>
-                    <p class="mt-2 text-sm text-rose-900">Kode verifikasi tidak cocok dengan sertifikat resmi mana pun. Pastikan Anda memindai QR langsung dari sertifikat asli, atau hubungi panitia untuk konfirmasi.</p>
+                    <p class="mt-2 text-sm text-rose-900">Sertifikat resmi yang dapat diverifikasi belum tersedia untuk kode ini. Hubungi panitia untuk konfirmasi.</p>
                 </div>
             @endif
         </div>

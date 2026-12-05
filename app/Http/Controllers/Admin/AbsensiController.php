@@ -81,9 +81,7 @@ class AbsensiController extends Controller
             ->first();
 
         if ($existing) {
-            $existing->delete();
-            $this->absensi->recalculateAttendance($event->id, $anggotaId);
-            app(NilaiService::class)->hitungUlangPeserta($event, $anggotaId);
+            $this->hapusKehadiran($event, $existing);
 
             return $this->toggleResponse($request, $sesi, null, 'Presensi peserta berhasil dibatalkan.');
         }
@@ -96,8 +94,6 @@ class AbsensiController extends Controller
 
             return back()->with('error', $result['message']);
         }
-
-        app(NilaiService::class)->hitungUlangPeserta($event, $anggotaId);
 
         return $this->toggleResponse($request, $sesi, $result['waktu_scan'], "Peserta {$result['nama']} berhasil dicatat hadir.");
     }
@@ -265,15 +261,19 @@ class AbsensiController extends Controller
             abort(403);
         }
 
-        $anggotaId = (int) $absensi->anggota_id;
-        $absensi->delete();
-
-        $this->absensi->recalculateAttendance($event->id, $anggotaId);
-        app(NilaiService::class)->hitungUlangPeserta($event, $anggotaId);
+        $this->hapusKehadiran($event, $absensi);
 
         return response()->json([
             'status' => 'success',
             'message' => 'Presensi berhasil dibatalkan.',
         ]);
+    }
+
+    private function hapusKehadiran(Event $event, Absensi $absensi): void
+    {
+        DB::transaction(function () use ($event, $absensi) {
+            Absensi::whereKey($absensi->id)->delete();
+            app(NilaiService::class)->hitungUlangPeserta($event, (int) $absensi->anggota_id);
+        }, 3);
     }
 }

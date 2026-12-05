@@ -66,6 +66,49 @@ class NilaiAkhirTest extends TestCase
         $this->assertSame(50.0, $nilai);
     }
 
+    public function test_perubahan_rubrik_praktik_langsung_menyegarkan_nilai_tersimpan(): void
+    {
+        [$admin, $event, $anggota] = $this->makeContext();
+        $rubrik = PsikomotorTemplate::create([
+            'event_id' => $event->id, 'nama_aspek' => 'Rubrik Awal', 'jenis' => 'ibadah', 'skor_maks' => 4,
+        ]);
+        $kunci = ['event_id' => $event->id, 'anggota_id' => $anggota->id];
+        PsikomotorNilai::create($kunci + ['template_id' => $rubrik->id, 'skor' => 4, 'dinilai_oleh' => $admin->id]);
+        app(NilaiService::class)->hitungUlangPeserta($event, $anggota->id);
+
+        $this->actingAs($admin)->postJson(route('admin.events.psikomotor.template', $event), [
+            'nama_aspek' => 'Rubrik Tambahan', 'jenis' => 'ibadah', 'skor_maks' => 4,
+        ])->assertOk();
+        $nilai = PenilaianAkhir::where($kunci)->sole();
+        $this->assertSame('50.00', $nilai->nilai_psikomotor);
+        $this->assertSame('15.75', $nilai->nilai_akhir);
+
+        $tambahan = PsikomotorTemplate::where('event_id', $event->id)->where('nama_aspek', 'Rubrik Tambahan')->sole();
+        $this->deleteJson(route('admin.events.psikomotor.template.destroy', [$event, $tambahan]))->assertOk();
+        $this->assertSame('100.00', $nilai->refresh()->nilai_psikomotor);
+        $this->assertSame('31.50', $nilai->nilai_akhir);
+    }
+
+    public function test_skor_di_atas_maksimum_rubrik_ditolak_tanpa_simpan_sebagian(): void
+    {
+        [$admin, $event, $anggota] = $this->makeContext();
+        $rubrik = [];
+        foreach (['Rubrik Satu', 'Rubrik Dua'] as $nama) {
+            $rubrik[] = PsikomotorTemplate::create([
+                'event_id' => $event->id, 'nama_aspek' => $nama, 'jenis' => 'ibadah', 'skor_maks' => 4,
+            ]);
+        }
+
+        $this->actingAs($admin)->postJson(route('admin.events.psikomotor.save', $event), [
+            'anggota_id' => $anggota->id,
+            'scores' => [
+                ['template_id' => $rubrik[0]->id, 'skor' => 4],
+                ['template_id' => $rubrik[1]->id, 'skor' => 5],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('scores.1.skor');
+        $this->assertDatabaseCount('psikomotor_nilai', 0);
+    }
+
     public function test_keaktifan_capped_at_max(): void
     {
         [$admin, $event, $a] = $this->makeContext();
@@ -181,6 +224,19 @@ class NilaiAkhirTest extends TestCase
                 'jenis' => 'tanya',
             ])
             ->assertSessionHas('error');
+    }
+
+    public function test_keaktifan_hanya_menerima_sesi_kegiatan_yang_sama(): void
+    {
+        [$admin, $event, $anggota] = $this->makeContext();
+        $eventLain = $event->replicate();
+        $eventLain->save();
+        $sesi = $eventLain->sesi()->create(['nama_sesi' => 'Sesi Kegiatan Lain', 'urutan' => 1, 'jenis' => 'materi']);
+
+        $this->actingAs($admin)->postJson(route('admin.events.keaktifan.store', $event), [
+            'anggota_id' => $anggota->id, 'jenis' => 'tanya', 'sesi_id' => $sesi->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors('sesi_id');
+        $this->assertDatabaseCount('keaktifan', 0);
     }
 
     public function test_unified_graduation_lulus_murni(): void
@@ -346,6 +402,20 @@ class NilaiAkhirTest extends TestCase
 
         $response->assertOk();
         $this->assertEquals('application/pdf', $response->headers->get('Content-Type'));
+    }
+
+    public function test_unduh_sertifikat_lama_mengisi_kode_verifikasi_yang_kosong(): void
+    {
+        [, $event, $anggota] = $this->makeContext();
+        $nilai = PenilaianAkhir::create([
+            'event_id' => $event->id, 'anggota_id' => $anggota->id,
+            'nilai_kehadiran' => 100, 'status_kelulusan' => 'Lulus',
+        ]);
+
+        $this->actingAs($anggota->user)->get(route('portal.sertifikat.download', $event))->assertOk();
+        $kode = (string) $nilai->refresh()->verification_hash;
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $kode);
+        $this->get(route('landing', ['verify' => $kode]))->assertOk()->assertSee('Sertifikat ASLI dan terdaftar');
     }
 
     public function test_portal_rejects_certificate_when_graduation_status_is_null(): void

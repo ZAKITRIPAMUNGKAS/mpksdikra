@@ -39,6 +39,23 @@ class PenilaianAkhir extends Model
         ];
     }
 
+    public function buatHashVerifikasi(): string
+    {
+        return hash('sha256', $this->event_id.'|'.$this->anggota_id.'|'.config('app.key'));
+    }
+
+    public function pastikanHashVerifikasi(): string
+    {
+        if ($this->verification_hash === null || $this->verification_hash === '') {
+            self::whereKey($this->getKey())
+                ->where(fn ($query) => $query->whereNull('verification_hash')->orWhere('verification_hash', ''))
+                ->update(['verification_hash' => $this->buatHashVerifikasi()]);
+            $this->refresh();
+        }
+
+        return $this->verification_hash;
+    }
+
     public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);

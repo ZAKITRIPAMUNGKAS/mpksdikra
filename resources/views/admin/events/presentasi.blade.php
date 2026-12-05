@@ -1,4 +1,11 @@
 <!DOCTYPE html>
+@php
+    $labelTesKognitif = $event->penilaian_tanpa_praktik ? 'rata-rata Pretest dan Posttest' : 'Posttest';
+    $persenTesKognitif = round(($bobot['pretest_dalam_kognitif'] + $bobot['posttest_dalam_kognitif']) * 100, 2);
+    $labelDasarPsikomotor = $event->penilaian_tanpa_praktik ? 'Presensi' : 'Praktik';
+    $bobotDasarPsikomotor = round(($bobot['presensi_dalam_psikomotor'] + $bobot['praktik_dalam_psikomotor']) * 100, 2);
+    $rincianBobotPsikomotor = $bobotDasarPsikomotor.'% '.$labelDasarPsikomotor.' + '.round($bobot['keaktifan_dalam_psikomotor'] * 100, 2).'% Keaktifan';
+@endphp
 <html lang="id">
 <head>
     <meta charset="UTF-8">
@@ -383,23 +390,23 @@
                             <div class="p-3 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between">
                                 <div>
                                     <span class="inline-flex items-center gap-1.5 font-bold text-slate-800"><span class="w-2.5 h-2.5 rounded-full bg-[#005c8a]"></span>Kognitif</span>
-                                    <span class="text-[11px] text-slate-500 block mt-0.5">{{ round($bobot['posttest_dalam_kognitif'] * 100) }}% Posttest + {{ round($bobot['ngain_dalam_kognitif'] * 100) }}% N-Gain</span>
+                                    <span class="text-[11px] text-slate-500 block mt-0.5">{{ $persenTesKognitif }}% {{ $labelTesKognitif }} + {{ round($bobot['ngain_dalam_kognitif'] * 100, 2) }}% N-Gain</span>
                                 </div>
-                                <span class="text-lg font-black text-[#005c8a]">{{ round($bobot['kognitif'] * 100) }}%</span>
+                                <span class="text-lg font-black text-[#005c8a]">{{ round($bobot['kognitif'] * 100, 2) }}%</span>
                             </div>
                             <div class="p-3 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between">
                                 <div>
                                     <span class="inline-flex items-center gap-1.5 font-bold text-slate-800"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>Psikomotor &amp; Forum</span>
-                                    <span class="text-[11px] text-slate-500 block mt-0.5">Praktik ibadah + poin keaktifan</span>
+                                    <span class="text-[11px] text-slate-500 block mt-0.5">{{ $rincianBobotPsikomotor }}</span>
                                 </div>
-                                <span class="text-lg font-black text-amber-700">{{ round($bobot['psikomotor'] * 100) }}%</span>
+                                <span class="text-lg font-black text-amber-700">{{ round($bobot['psikomotor'] * 100, 2) }}%</span>
                             </div>
                             <div class="p-3 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between">
                                 <div>
                                     <span class="inline-flex items-center gap-1.5 font-bold text-slate-800"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>Sikap &amp; Akhlak</span>
                                     <span class="text-[11px] text-slate-500 block mt-0.5">Penilaian perilaku &amp; komitmen kader</span>
                                 </div>
-                                <span class="text-lg font-black text-emerald-700">{{ round($bobot['afektif'] * 100) }}%</span>
+                                <span class="text-lg font-black text-emerald-700">{{ round($bobot['afektif'] * 100, 2) }}%</span>
                             </div>
                         </div>
                     </div>
@@ -666,7 +673,7 @@
                 </div>
 
                 <div class="relative z-10 pt-2.5 border-t border-slate-200 text-xs text-slate-500 flex justify-between">
-                    <span>Kalkulasi Kognitif: {{ round($bobot['posttest_dalam_kognitif'] * 100) }}% Posttest + {{ round($bobot['ngain_dalam_kognitif'] * 100) }}% N-Gain</span>
+                    <span>Kalkulasi Kognitif: {{ $persenTesKognitif }}% {{ $labelTesKognitif }} + {{ round($bobot['ngain_dalam_kognitif'] * 100, 2) }}% N-Gain (dibatasi −1 hingga +1 untuk nilai akhir)</span>
                     <span class="font-semibold" x-text="'Slide 5 / ' + totalSlides">Slide 5 / 11</span>
                 </div>
             </section>
@@ -680,7 +687,7 @@
                 <div class="relative z-10 flex items-center justify-between pb-3 border-b border-slate-200 gap-4">
                     <div>
                         <span class="text-[11px] font-bold uppercase tracking-wider text-[#005c8a] block">Bagian V &bull; Penilaian Autentik</span>
-                        <h2 class="text-xl sm:text-3xl font-black text-slate-900 tracking-tight">Praktik Ibadah, Akhlak &amp; Keaktifan Forum</h2>
+                        <h2 class="text-xl sm:text-3xl font-black text-slate-900 tracking-tight">{{ $event->penilaian_tanpa_praktik ? 'Presensi' : 'Praktik Ibadah' }}, Akhlak &amp; Keaktifan Forum</h2>
                     </div>
                     <span class="px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-bold shrink-0">
                         {{ $keaktifanTotal }} Aksi Keaktifan
@@ -692,10 +699,13 @@
                     <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between anim-item d-1">
                         <div>
                             <div class="flex items-center justify-between mb-3">
-                                <h3 class="text-sm font-extrabold text-slate-900">Praktik Ibadah (Psikomotor)</h3>
+                                <h3 class="text-sm font-extrabold text-slate-900">{{ $event->penilaian_tanpa_praktik ? 'Psikomotor' : 'Praktik Ibadah (Psikomotor)' }}</h3>
                                 <span class="text-xl font-black text-[#005c8a]">{{ number_format($avgPsikomotor, 1) }}</span>
                             </div>
                             <div class="space-y-2">
+                                @if($event->penilaian_tanpa_praktik)
+                                    <p class="text-xs text-slate-600">{{ $rincianBobotPsikomotor }}</p>
+                                @else
                                 @forelse($psikomotorRincian->take(5) as $pr)
                                     <div>
                                         <div class="flex justify-between text-[11px] font-medium text-slate-700 mb-0.5">
@@ -709,9 +719,10 @@
                                 @empty
                                     <p class="text-xs text-slate-400">Rubrik praktik ibadah sesuai Himpunan Putusan Tarjih Muhammadiyah.</p>
                                 @endforelse
+                                @endif
                             </div>
                         </div>
-                        <span class="text-[11px] text-slate-500 mt-4 pt-2.5 border-t border-slate-200/80 block">Rerata capaian praktik ibadah &amp; outbound kader</span>
+                        <span class="text-[11px] text-slate-500 mt-4 pt-2.5 border-t border-slate-200/80 block">{{ $event->penilaian_tanpa_praktik ? 'Rerata nilai psikomotor kader' : 'Rerata capaian praktik ibadah dan outbound kader' }}</span>
                     </div>
 
                     {{-- Afektif --}}

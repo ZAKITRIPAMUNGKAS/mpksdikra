@@ -125,16 +125,29 @@ class EventController extends Controller
         $soalPretestCount = Soal::where('event_id', $event->id)->where('tipe', 'pretest')->count();
         $soalPosttestCount = Soal::where('event_id', $event->id)->where('tipe', 'posttest')->count();
 
-        $totalLulus = PenilaianAkhir::where('event_id', $event->id)->where('status_kelulusan', 'Lulus')->count();
-        $totalBersyarat = PenilaianAkhir::where('event_id', $event->id)->where('status_kelulusan', 'Lulus Bersyarat')->count();
-        $totalTidakLulus = PenilaianAkhir::where('event_id', $event->id)->where('status_kelulusan', 'Tidak Lulus')->count();
+        $nilaiPesertaAktif = PenilaianAkhir::where('penilaian_akhir.event_id', $event->id)
+            ->join('anggota', 'anggota.id', '=', 'penilaian_akhir.anggota_id')
+            ->whereIn('penilaian_akhir.anggota_id', $peserta->pluck('anggota_id'))
+            ->whereNull('anggota.deleted_at');
 
-        $rankingPreview = PenilaianAkhir::where('event_id', $event->id)
+        $statusKelulusan = (clone $nilaiPesertaAktif)->whereNotNull('status_kelulusan')
+            ->selectRaw('status_kelulusan, count(*) as jumlah')->groupBy('status_kelulusan')->pluck('jumlah', 'status_kelulusan');
+        $totalLulus = (int) ($statusKelulusan['Lulus'] ?? 0);
+        $totalBersyarat = (int) ($statusKelulusan['Lulus Bersyarat'] ?? 0);
+        $totalTidakLulus = (int) ($statusKelulusan['Tidak Lulus'] ?? 0);
+        $rerataNilai = $nilaiPesertaAktif->avg('penilaian_akhir.nilai_akhir') ?? 0;
+
+        $rankingPreview = (clone $nilaiPesertaAktif)
+            ->select('penilaian_akhir.*')
             ->with('anggota')
-            ->whereNotNull('ranking')
-            ->orderBy('ranking')
+            ->orderByDesc('penilaian_akhir.nilai_akhir')
+            ->orderByDesc('penilaian_akhir.nilai_posttest')
+            ->orderBy('anggota.nama_lengkap')
+            ->orderBy('penilaian_akhir.anggota_id')
             ->take(10)
-            ->get();
+            ->get()
+            ->each(fn (PenilaianAkhir $nilai, int $index) => $nilai->ranking = $index + 1);
+        $leaderboard = $rankingPreview->take(5);
 
         $recentRtls = Rtl::where('event_id', $event->id)
             ->with('anggota')
@@ -146,16 +159,6 @@ class EventController extends Controller
         $liveSesi = $sesi->first(function ($s) {
             return $s->tanggal && $s->tanggal->isToday();
         }) ?: $sesi->first();
-
-        // Leaderboard Top 5
-        $leaderboard = PenilaianAkhir::where('event_id', $event->id)
-            ->with('anggota')
-            ->whereNotNull('nilai_akhir')
-            ->orderByDesc('nilai_akhir')
-            ->take(5)
-            ->get();
-
-        $rerataNilai = PenilaianAkhir::where('event_id', $event->id)->avg('nilai_akhir') ?? 0;
 
         // Feedback & Angket Penyelenggaraan
         $angketItems = AngketItem::where('event_id', $event->id)
@@ -255,6 +258,18 @@ class EventController extends Controller
             return $this->selesaikan($event, $data, to_route('admin.events.show', $event));
         }
 
+        if (isset($data['penilaian_tanpa_praktik']) && (bool) $data['penilaian_tanpa_praktik'] !== (bool) $event->penilaian_tanpa_praktik) {
+            try {
+                $this->simpanDanHitungUlang($event, $data);
+            } catch (Throwable $e) {
+                report($e);
+
+                return back()->with('error', 'Mode penilaian belum diterapkan karena hitung ulang nilai gagal.');
+            }
+
+            return to_route('admin.events.show', $event)->with('success', 'Mode penilaian diterapkan dan nilai peserta telah diperbarui.');
+        }
+
         $event->update($data);
 
         // Aturan nilai/kelulusan berubah: segarkan nilai tersimpan agar sertifikat & ranking konsisten.
@@ -296,11 +311,7 @@ class EventController extends Controller
     private function selesaikan(Event $event, array $data, RedirectResponse $redirect): RedirectResponse
     {
         try {
-            DB::transaction(function () use ($event, $data) {
-                $terkunci = Event::lockForUpdate()->findOrFail($event->id);
-                $terkunci->update($data);
-                app(NilaiService::class)->hitungUlang($terkunci);
-            }, 3);
+            $this->simpanDanHitungUlang($event, $data);
         } catch (Throwable $e) {
             report($e);
 
@@ -308,6 +319,15 @@ class EventController extends Controller
         }
 
         return $redirect->with('success', 'Kegiatan selesai dan nilai peserta telah diperbarui.');
+    }
+
+    private function simpanDanHitungUlang(Event $event, array $data): void
+    {
+        DB::transaction(function () use ($event, $data) {
+            $terkunci = Event::lockForUpdate()->findOrFail($event->id);
+            $terkunci->update($data);
+            app(NilaiService::class)->hitungUlang($terkunci);
+        }, 3);
     }
 
     public function destroy(Event $event): RedirectResponse
@@ -353,6 +373,7 @@ class EventController extends Controller
             'bobot_psikomotor' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'bobot_afektif' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'bobot_keaktifan' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'penilaian_tanpa_praktik' => ['boolean'],
             'gunakan_grade' => ['boolean'],
             'rtl_wajib' => ['boolean'],
         ], [
@@ -361,14 +382,19 @@ class EventController extends Controller
         ]);
 
         $bobot = ['bobot_kognitif', 'bobot_psikomotor', 'bobot_afektif'];
+        $tanpaPraktik = $data['penilaian_tanpa_praktik'] ?? $event?->penilaian_tanpa_praktik;
         $dikirim = array_filter(array_intersect_key($data, array_flip($bobot)), fn ($nilai) => $nilai !== null);
         $skala = $dikirim !== [] && max($dikirim) > 1 ? 100 : 1;
 
         foreach ($bobot as $field) {
-            $data[$field] = isset($dikirim[$field]) ? round((float) $dikirim[$field] / $skala, 4) : null;
+            if ($tanpaPraktik) {
+                unset($data[$field]);
+            } else {
+                $data[$field] = isset($dikirim[$field]) ? round((float) $dikirim[$field] / $skala, 4) : null;
+            }
         }
 
-        if ($dikirim !== []) {
+        if (! $tanpaPraktik && $dikirim !== []) {
             $komposisi = (new Event(array_intersect_key($data, array_flip($bobot))))->getBobotKomposisi();
             $total = $komposisi['kognitif'] + $komposisi['psikomotor'] + $komposisi['afektif'];
             if (round(abs($total * 100 - 100), 4) > 0.01) {
@@ -404,10 +430,14 @@ class EventController extends Controller
 
         unset($data['ttd_kiri'], $data['ttd_kanan'], $data['hapus_ttd_kiri'], $data['hapus_ttd_kanan']);
 
-        $keaktifan = $data['bobot_keaktifan'] ?? null;
-        $data['bobot_keaktifan'] = $keaktifan !== null
-            ? round((float) $keaktifan / ($keaktifan > 1 ? 100 : 1), 4)
-            : null;
+        if ($tanpaPraktik) {
+            unset($data['bobot_keaktifan']);
+        } else {
+            $keaktifan = $data['bobot_keaktifan'] ?? null;
+            $data['bobot_keaktifan'] = $keaktifan !== null
+                ? round((float) $keaktifan / ($keaktifan > 1 ? 100 : 1), 4)
+                : null;
+        }
 
         return $data;
     }

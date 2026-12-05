@@ -26,12 +26,13 @@ Sistem operasional Baitul Arqam untuk pendaftaran, pelaksanaan, penilaian, dan p
 ## Kebutuhan BA
 - Form bertab: data diri, organisasi, aktivitas Muhammadiyah.
 - Huruf form besar, jelas, dan mobile-first.
-- Kehadiran: 1 poin setiap sesi termasuk salat dan outbound; kelulusan presensi 100% atau bersyarat 75%; presensi tidak menjadi nilai akademik kecuali aturan resmi berubah.
+- Kehadiran: 1 poin setiap sesi termasuk salat dan outbound; kelulusan presensi 100% atau bersyarat 75%. Presensi ikut dibobot hanya pada mode tanpa penilaian praktik yang dipilih admin per kegiatan.
 - Keaktifan: 1 poin per aksi tanya, jawab, kultum, imam, adzan, atau juara outbound.
 - Psikomotor dapat dikustom admin, termasuk pemisahan AUM, percabangan, putra/putri.
 - Kelompok outbound diacak sistem dengan kriteria admin.
 - Afektif berasal dari angket dan dikonversi skala 0-100.
-- Kognitif memakai pretest, posttest, dan N-Gain.
+- Kognitif memakai pretest, posttest, dan N-Gain. Saat menghitung nilai akhir, indeks N-Gain dibatasi pada −1 sampai +1 agar kontribusi positif maupun negatifnya tidak melampaui bobot efektif. Laporan tetap menampilkan indeks asli.
+- Mode tanpa penilaian praktik: Psikomotor = 60% presensi + 40% keaktifan, masing-masing skala 0–100. N-Gain berbobot 5% dari nilai akhir. Kognitif, Psikomotor, dan Afektif yang diadakan dibobot sama rata; bagian Kognitif selain N-Gain dibagi sama rata antara pretest dan posttest.
 - Grade A/B/C opsional, tergantung keputusan pemilik proses.
 - Output: laporan perkaderan, laporan evaluasi, ID Card, pamflet, sertifikat, ekspor data.
 - Ranking peserta memakai urutan nilai akhir tertinggi ke terendah. Tidak memakai AHP, SAW, atau algoritma keputusan lain. Aturan nilai sama menunggu keputusan rumus nilai akhir.
@@ -56,7 +57,6 @@ Target hosting cPanel.
 
 ## Keputusan belum ada
 - Kepanjangan BA dan nama resmi sistem.
-- Rumus nilai akhir; dokumen menyebut kehadiran bukan nilai tapi juga ada rumus NA.
 - Bobot, batas lulus, aturan grade, dan syarat sertifikat.
 - Otorisasi pencatatan aksi keaktifan.
 - Template final ID Card, pamflet, sertifikat, dan laporan.

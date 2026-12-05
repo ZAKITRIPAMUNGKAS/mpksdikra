@@ -9,6 +9,7 @@ use App\Models\AngketKomentar;
 use App\Models\Event;
 use App\Models\EventPeserta;
 use App\Models\EventSesi;
+use App\Models\PenilaianAkhir;
 use App\Models\PesertaTesMulai;
 use App\Models\SesiTes;
 use App\Models\Soal;
@@ -20,6 +21,42 @@ use Tests\TestCase;
 class EventDashboardTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_rekap_memakai_urutan_nilai_yang_sama_untuk_top_5_dan_top_10(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'aktif']);
+        $event = Event::create([
+            'nama_event' => 'Audit Rekap', 'tanggal_mulai' => now(), 'tanggal_selesai' => now(),
+            'status' => 'selesai', 'created_by' => $admin->id,
+        ]);
+
+        foreach ([
+            ['Peserta Nonaktif', false, 99, 99, 1],
+            ['Peserta Z', true, 0, 0, 2],
+            ['Peserta A', true, 45.80, 80, 2],
+            ['Peserta B', true, 45.80, 85, 2],
+        ] as [$nama, $aktif, $na, $posttest, $peringkat]) {
+            $anggota = Anggota::factory()->create(['nama_lengkap' => $nama]);
+            $kunci = ['event_id' => $event->id, 'anggota_id' => $anggota->id];
+            EventPeserta::create($kunci + ['status_aktif' => $aktif, 'qr_token' => Str::random(32)]);
+            PenilaianAkhir::create($kunci + [
+                'nilai_akhir' => $na, 'nilai_posttest' => $posttest, 'ranking' => $peringkat,
+                'status_kelulusan' => $na > 0 ? 'Lulus' : 'Tidak Lulus',
+            ]);
+        }
+
+        $response = $this->actingAs($admin)->get(route('admin.events.show', $event))->assertOk();
+
+        foreach (['rankingPreview', 'leaderboard'] as $namaView) {
+            $peringkat = $response->viewData($namaView);
+            $this->assertSame(['Peserta B', 'Peserta A', 'Peserta Z'], $peringkat->pluck('anggota.nama_lengkap')->all());
+            $this->assertSame([1, 2, 3], $peringkat->pluck('ranking')->all());
+        }
+        $this->assertSame([1, 2, 2, 2], PenilaianAkhir::orderBy('id')->pluck('ranking')->all());
+        $this->assertSame(2, $response->viewData('totalLulus'));
+        $this->assertSame(1, $response->viewData('totalTidakLulus'));
+        $this->assertEqualsWithDelta(30.53, $response->viewData('rerataNilai'), 0.01);
+    }
 
     public function test_admin_can_access_event_training_dashboard_with_metrics(): void
     {

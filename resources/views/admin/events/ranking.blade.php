@@ -23,7 +23,8 @@
                 </span>
                 <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Ranking Nilai Akhir Peserta</h1>
                 <p class="text-xs text-slate-600 mt-1 max-w-3xl font-normal leading-relaxed">
-                    NA = 40% Kognitif (70% Posttest + 30% N-Gain) + 35% Psikomotor (90% Rubrik + 10% Keaktifan) + 25% Afektif.
+                    @include('admin.events.partials.rumus-nilai-akhir')
+                    <span class="block mt-0.5 text-slate-500">Ranking mengikuti NA lalu Posttest saat NA sama. @if($event->penilaian_tanpa_praktik)Presensi juga menentukan status kelulusan. @else Rubrik yang kosong menyumbang 0 poin dengan skor maksimum aspek tetap dihitung. Presensi menentukan status kelulusan. @endif</span>
                     <span class="block mt-0.5 text-slate-500">@if($event->rtlSyaratKelulusan())Syarat Kelulusan Terpadu: Presensi 100% + Posttest Selesai + RTL Terkirim (Lulus). Presensi 75%–99% atau tugas RTL/Posttest pending dinyatakan Lulus Bersyarat. Presensi &lt;75% dinyatakan Tidak Lulus.@else Syarat Kelulusan Terpadu: Presensi 100% + Posttest Selesai (Lulus). Presensi 75%–99% atau Posttest pending dinyatakan Lulus Bersyarat. Presensi &lt;75% dinyatakan Tidak Lulus. RTL tidak menjadi syarat kelulusan pada kegiatan ini.@endif</span>
                 </p>
             </div>
@@ -62,7 +63,7 @@
                     <th class="py-3 px-3 text-center">Posttest</th>
                     <th class="py-3 px-3 text-center">N-Gain</th>
                     <th class="py-3 px-3 text-center">Afektif</th>
-                    <th class="py-3 px-3 text-center">Psikomotor</th>
+                    <th class="py-3 px-3 text-center">{{ $event->penilaian_tanpa_praktik ? 'Psikomotor' : 'Praktik' }}</th>
                     <th class="py-3 px-3 text-center">Keaktifan</th>
                     <th class="py-3 px-3 text-center">Hadir</th>
                     <th class="py-3 px-4 text-center">NA</th>

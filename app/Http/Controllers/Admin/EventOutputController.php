@@ -118,6 +118,7 @@ class EventOutputController extends Controller
     public function certificate(Request $request, Event $event, EventPeserta $peserta)
     {
         abort_unless((int) $peserta->event_id === (int) $event->id, 403);
+        abort_unless($peserta->status_aktif && $peserta->anggota, 404);
 
         if (! auth()->user()?->isExecutive()) {
             $this->nilai->hitungUlangPeserta($event, (int) $peserta->anggota_id);
@@ -279,9 +280,13 @@ class EventOutputController extends Controller
         });
     }
 
-    private function qrSertifikat(PenilaianAkhir $nilai): string
+    private function qrSertifikat(PenilaianAkhir $nilai): ?string
     {
-        $verifyUrl = route('landing').'?verify='.urlencode((string) $nilai->verification_hash);
+        if (! $nilai->verification_hash) {
+            return null;
+        }
+
+        $verifyUrl = route('landing', ['verify' => $nilai->verification_hash]);
 
         return $this->qr->qrPngDataUriForText($verifyUrl, 4, 1);
     }

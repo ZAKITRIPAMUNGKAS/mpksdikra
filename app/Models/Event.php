@@ -34,6 +34,7 @@ class Event extends Model
         'bobot_psikomotor',
         'bobot_afektif',
         'bobot_keaktifan',
+        'penilaian_tanpa_praktik',
         'gunakan_grade',
         'rtl_wajib',
         'afektif_status',
@@ -60,6 +61,7 @@ class Event extends Model
             'bobot_psikomotor' => 'float',
             'bobot_afektif' => 'float',
             'bobot_keaktifan' => 'float',
+            'penilaian_tanpa_praktik' => 'boolean',
             'gunakan_grade' => 'boolean',
             'rtl_wajib' => 'boolean',
         ];
@@ -77,6 +79,51 @@ class Event extends Model
             'posttest_dalam_kognitif' => (float) ($cfg['posttest_dalam_kognitif'] ?? 0.70),
             'ngain_dalam_kognitif' => (float) ($cfg['ngain_dalam_kognitif'] ?? 0.30),
         ];
+    }
+
+    public function getBobotEfektifPenilaian(): array
+    {
+        $bobot = $this->getBobotKomposisi();
+        $bobot['pretest_dalam_kognitif'] = 0.0;
+        $bobot['praktik_dalam_psikomotor'] = config('arqam.keaktifan.bobot_rubrik');
+        $bobot['keaktifan_dalam_psikomotor'] = config('arqam.keaktifan.bobot_keaktifan');
+        $bobot['presensi_dalam_psikomotor'] = 0.0;
+        $afektifDiadakan = $this->isianDiadakan('afektif');
+
+        if ($this->penilaian_tanpa_praktik) {
+            $bobotKomponen = $afektifDiadakan ? 1 / 3 : 1 / 2;
+            $ngain = config('arqam.penilaian_tanpa_praktik.ngain_dalam_na') / $bobotKomponen;
+            $presensi = config('arqam.penilaian_tanpa_praktik.presensi_dalam_psikomotor');
+
+            return array_replace($bobot, [
+                'kognitif' => $bobotKomponen,
+                'psikomotor' => $bobotKomponen,
+                'afektif' => $afektifDiadakan ? $bobotKomponen : 0.0,
+                'pretest_dalam_kognitif' => (1 - $ngain) / 2,
+                'posttest_dalam_kognitif' => (1 - $ngain) / 2,
+                'ngain_dalam_kognitif' => $ngain,
+                'praktik_dalam_psikomotor' => 0.0,
+                'presensi_dalam_psikomotor' => $presensi,
+                'keaktifan_dalam_psikomotor' => 1 - $presensi,
+            ]);
+        }
+
+        if ($afektifDiadakan) {
+            return $bobot;
+        }
+
+        if ($bobot['kognitif'] + $bobot['psikomotor'] <= 0) {
+            $standar = (new self)->getBobotKomposisi();
+            $bobot['kognitif'] = $standar['kognitif'];
+            $bobot['psikomotor'] = $standar['psikomotor'];
+        }
+
+        $total = $bobot['kognitif'] + $bobot['psikomotor'];
+        $bobot['kognitif'] /= $total;
+        $bobot['psikomotor'] /= $total;
+        $bobot['afektif'] = 0.0;
+
+        return $bobot;
     }
 
     public function creator(): BelongsTo

@@ -85,16 +85,16 @@ class NilaiService
         return $bonusMaks > 0 ? round(($poinTerkap / $bonusMaks) * 100, 2) : 0.0;
     }
 
-    public function hitungUlangPeserta(Event $event, int $anggotaId, bool $jadwalkanRanking = true): void
+    public function hitungUlangPeserta(Event $event, int $anggotaId, bool $jadwalkanRanking = true, bool $nolJikaTanpaSesi = false): void
     {
-        $hitung = function () use ($event, $anggotaId, $jadwalkanRanking) {
+        $hitung = function () use ($event, $anggotaId, $jadwalkanRanking, $nolJikaTanpaSesi) {
             if (! $event->pesertaAktif()->where('anggota_id', $anggotaId)->lockForUpdate()->first()) {
                 return;
             }
 
             $kunci = ['event_id' => $event->id, 'anggota_id' => $anggotaId];
             PenilaianAkhir::where($kunci)->lockForUpdate()->first();
-            $this->absensi->recalculateAttendance($event->id, $anggotaId);
+            $this->absensi->recalculateAttendance($event->id, $anggotaId, $nolJikaTanpaSesi || $event->penilaian_tanpa_praktik);
             $p = PenilaianAkhir::firstOrNew($kunci);
             $this->isiKomponen($event, $p);
             $this->isiNilaiAkhir($event, $p);
@@ -112,10 +112,10 @@ class NilaiService
         }
     }
 
-    public function hitungUlang(Event $event): void
+    public function hitungUlang(Event $event, bool $nolJikaTanpaSesi = false): void
     {
         foreach ($event->pesertaAktif()->whereHas('anggota')->orderBy('anggota_id')->pluck('anggota_id') as $anggotaId) {
-            $this->hitungUlangPeserta($event, $anggotaId, false);
+            $this->hitungUlangPeserta($event, $anggotaId, false, $nolJikaTanpaSesi);
         }
 
         $this->setelahSimpanNilai($event);
@@ -152,6 +152,8 @@ class NilaiService
                 if ($totalSesi > 0) {
                     $hadir = Absensi::where('event_id', $event->id)->where('anggota_id', $peserta->anggota_id)->distinct('sesi_id')->count('sesi_id');
                     $p->nilai_kehadiran = round(($hadir / $totalSesi) * 100, 2);
+                } elseif ($event->penilaian_tanpa_praktik) {
+                    $p->nilai_kehadiran = 0.0;
                 }
 
                 $this->isiKomponen($event, $p);
@@ -228,37 +230,33 @@ class NilaiService
     private function isiKomponen(Event $event, PenilaianAkhir $p): void
     {
         $p->nilai_afektif = $this->hitungAfektif($event, $p->anggota_id);
-        $p->nilai_psikomotor = $this->hitungPsikomotor($event, $p->anggota_id);
+        if (! $event->penilaian_tanpa_praktik) {
+            $p->nilai_psikomotor = $this->hitungPsikomotor($event, $p->anggota_id);
+        }
         $p->nilai_keaktifan = $this->hitungKeaktifan($event, $p->anggota_id);
     }
 
     private function isiNilaiAkhir(Event $event, PenilaianAkhir $p): float
     {
-        $bobot = $event->getBobotKomposisi();
-        $keaktifanCfg = config('arqam.keaktifan');
+        $bobot = $event->getBobotEfektifPenilaian();
+        $pretest = (float) $p->nilai_pretest;
         $posttest = (float) $p->nilai_posttest;
 
         $nGain = $posttest > 0 || app(TesService::class)->hasSubmitted($event, $p->anggota_id, 'posttest')
-            ? $this->nGain((float) $p->nilai_pretest, $posttest)
+            ? $this->nGain($pretest, $posttest)
             : 0.0;
+        $nGainUntukNilaiAkhir = max(-1.0, min(1.0, $nGain));
 
-        $kognitif = ($posttest * $bobot['posttest_dalam_kognitif'])
-            + ($nGain * 100 * $bobot['ngain_dalam_kognitif']);
+        $kognitif = ($pretest * $bobot['pretest_dalam_kognitif'])
+            + ($posttest * $bobot['posttest_dalam_kognitif'])
+            + ($nGainUntukNilaiAkhir * 100 * $bobot['ngain_dalam_kognitif']);
 
-        $psikomotor = ((float) $p->nilai_psikomotor * $keaktifanCfg['bobot_rubrik'])
-            + ((float) $p->nilai_keaktifan * $keaktifanCfg['bobot_keaktifan']);
+        $psikomotor = ((float) $p->nilai_psikomotor * $bobot['praktik_dalam_psikomotor'])
+            + ((float) $p->nilai_kehadiran * $bobot['presensi_dalam_psikomotor'])
+            + ((float) $p->nilai_keaktifan * $bobot['keaktifan_dalam_psikomotor']);
 
-        if (! $event->isianDiadakan('afektif')) {
-            if ($bobot['kognitif'] + $bobot['psikomotor'] <= 0) {
-                $standar = (new Event)->getBobotKomposisi();
-                $bobot['kognitif'] = $standar['kognitif'];
-                $bobot['psikomotor'] = $standar['psikomotor'];
-            }
-
-            $bobotEfektif = $bobot['kognitif'] + $bobot['psikomotor'];
-            $bobot['kognitif'] /= $bobotEfektif;
-            $bobot['psikomotor'] /= $bobotEfektif;
-            $bobot['afektif'] = 0.0;
+        if ($event->penilaian_tanpa_praktik) {
+            $p->nilai_psikomotor = round($psikomotor, 2);
         }
 
         $nilaiAkhir = ($kognitif * $bobot['kognitif'])
@@ -267,7 +265,7 @@ class NilaiService
 
         $p->nilai_akhir = round($nilaiAkhir, 2);
         $p->status_kelulusan = $this->tentukanStatusKelulusan($event, $p, $p->anggota_id);
-        $p->verification_hash = hash('sha256', $event->id.'|'.$p->anggota_id.'|'.config('app.key'));
+        $p->verification_hash = $p->verification_hash ?: $p->buatHashVerifikasi();
         $p->grade = $this->tentukanGrade($event, $p, 0, 0);
 
         return $nGain;

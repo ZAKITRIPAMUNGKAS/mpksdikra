@@ -81,7 +81,7 @@ class PresentasiController extends Controller
 
         // 3. Ranking & Penilaian Akhir Sinkron via NilaiService
         $penilaians = $this->nilaiService->rankingAktif($event);
-        $bobot = $event->getBobotKomposisi();
+        $bobot = $event->getBobotEfektifPenilaian();
 
         $lulusCount = $penilaians->where('status_kelulusan', 'Lulus')->count();
         $bersyaratCount = $penilaians->where('status_kelulusan', 'Lulus Bersyarat')->count();

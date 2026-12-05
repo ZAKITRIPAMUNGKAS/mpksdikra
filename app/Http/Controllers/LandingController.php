@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Anggota;
 use App\Models\Event;
 use App\Models\PenilaianAkhir;
+use App\Support\SertifikatPilihan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -14,8 +15,10 @@ class LandingController extends Controller
     public function index(Request $request): View
     {
         // QR sertifikat mengarah ke /?verify=<hash> (sertifikat yang sudah tercetak tetap memakai format ini).
-        if ($request->filled('verify')) {
-            return $this->verifikasiSertifikat((string) $request->query('verify'));
+        if ($request->query->has('verify')) {
+            $hash = $request->query('verify');
+
+            return $this->verifikasiSertifikat(is_string($hash) ? $hash : '');
         }
 
         $totalKader = Anggota::count();
@@ -86,22 +89,24 @@ class LandingController extends Controller
     {
         $hash = strtolower(trim($hash));
         $nilai = null;
+        $menungguFinalisasi = false;
 
         if (preg_match('/^[a-f0-9]{64}$/', $hash)) {
             $nilai = PenilaianAkhir::with(['event', 'anggota'])
                 ->where('verification_hash', $hash)
-                ->whereIn('status_kelulusan', ['Lulus', 'Lulus Bersyarat'])
-                ->whereHas('event', fn ($q) => $q->where('status', 'selesai'))
+                ->whereHas('anggota')
                 ->first();
 
-            $aktif = $nilai && $nilai->event->pesertaAktif()->where('anggota_id', $nilai->anggota_id)->exists();
-            if (! $aktif) {
+            $aktif = $nilai?->event?->pesertaAktif()->where('anggota_id', $nilai->anggota_id)->exists() ?? false;
+            $menungguFinalisasi = $aktif && $nilai->event->status !== 'selesai';
+            if (! $aktif || $menungguFinalisasi || ! in_array($nilai->status_kelulusan, SertifikatPilihan::STATUS_LULUS, true)) {
                 $nilai = null;
             }
         }
 
         return view('landing.verifikasi', [
             'nilai' => $nilai,
+            'menungguFinalisasi' => $menungguFinalisasi,
             'kode' => substr($hash, 0, 16),
         ]);
     }

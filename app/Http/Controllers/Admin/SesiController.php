@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Event;
 use App\Models\EventSesi;
+use App\Models\PenilaianAkhir;
+use App\Services\NilaiService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -30,12 +33,12 @@ class SesiController extends Controller
             $data['file_materi'] = $request->file('file_materi')->store('materi_sesi', 'local');
         }
 
-        $urutan = (int) EventSesi::where('event_id', $event->id)->max('urutan') + 1;
-
-        EventSesi::create(array_merge($data, [
-            'event_id' => $event->id,
-            'urutan' => $urutan,
-        ]));
+        DB::transaction(function () use ($event, $data) {
+            $terkunci = Event::lockForUpdate()->findOrFail($event->id);
+            $urutan = (int) $terkunci->sesi()->reorder()->max('urutan') + 1;
+            $terkunci->sesi()->create($data + ['urutan' => $urutan]);
+            $this->segarkanNilaiPresensi($terkunci);
+        }, 3);
 
         return redirect()
             ->route('admin.events.show', [$event, 'tab' => 'sesi'])
@@ -80,15 +83,25 @@ class SesiController extends Controller
             abort(403);
         }
 
-        if ($sesi->file_materi && Storage::disk('local')->exists($sesi->file_materi)) {
+        DB::transaction(function () use ($event, $sesi) {
+            $terkunci = Event::lockForUpdate()->findOrFail($event->id);
+            $terkunci->sesi()->findOrFail($sesi->id)->delete();
+            $this->segarkanNilaiPresensi($terkunci);
+        }, 3);
+        if ($sesi->file_materi) {
             Storage::disk('local')->delete($sesi->file_materi);
         }
-
-        $sesi->delete();
 
         return redirect()
             ->route('admin.events.show', [$event, 'tab' => 'sesi'])
             ->with('success', 'Sesi dihapus.');
+    }
+
+    private function segarkanNilaiPresensi(Event $event): void
+    {
+        if (PenilaianAkhir::where('event_id', $event->id)->exists()) {
+            app(NilaiService::class)->hitungUlang($event, nolJikaTanpaSesi: true);
+        }
     }
 
     public function downloadMateri(EventSesi $sesi): BinaryFileResponse

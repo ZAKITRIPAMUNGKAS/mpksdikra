@@ -31,7 +31,7 @@ class SertifikatController extends Controller
         $event->load(['sesi', 'fasilitator']);
         $peserta = $ep;
 
-        $verifyUrl = route('landing').'?verify='.urlencode($nilai->verification_hash ?? '');
+        $verifyUrl = route('landing', ['verify' => $nilai->pastikanHashVerifikasi()]);
         $qrPng = app(QrService::class)->qrPngDataUriForText($verifyUrl, 4, 1);
 
         $pdf = Pdf::loadView('admin.events.certificate-pdf', compact('event', 'peserta', 'nilai', 'qrPng'))

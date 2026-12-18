@@ -455,7 +455,7 @@ function cbtExam(config) {
                 this.menungguGps = true;
                 this.showConfirmModal = false;
                 try {
-                    const lokasi = await lokasiPosttest();
+                    const lokasi = await lokasiTes();
                     for (const [kolom, nilai] of Object.entries(lokasi)) form.elements.namedItem(kolom).value = nilai;
                     this.gpsError = '';
                     this.gpsGagalSaatKirim = false;
@@ -512,7 +512,7 @@ function cbtExam(config) {
             while (this.pendingAnswers.size > 0 && !this.isSubmitting) {
                 const [soalId, pilihanId] = this.pendingAnswers.entries().next().value;
                 try {
-                    const lokasi = config.wajibGps ? await lokasiPosttest(5000) : {};
+                    const lokasi = config.wajibGps ? await lokasiTes(5000) : {};
                     const response = await fetch(config.autosaveUrl, {
                         method: 'POST',
                         headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token},

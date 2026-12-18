@@ -11,12 +11,10 @@ use App\Models\PesertaTesMulai;
 use App\Models\SesiTes;
 use App\Models\Soal;
 use App\Services\TesService;
-use Illuminate\Http\Exceptions\HttpResponseException;
+use App\Support\LokasiKegiatan;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class TesController extends Controller
@@ -83,12 +81,12 @@ class TesController extends Controller
             return view('portal.tes.closed', compact('event', 'tipe'));
         }
 
-        $wajibGps = $tipe === 'posttest' && $event->posttest_gps_wajib;
-        if ($wajibGps) {
-            $izin = $request->session()->pull('gps_posttest.'.$event->id, []);
-            if (($izin['konfigurasi'] ?? null) !== $this->konfigurasiLokasi($event) || ($izin['berlaku_sampai'] ?? 0) < now()->timestamp) {
-                return view('portal.tes.lokasi', compact('event', 'tipe'));
-            }
+        $wajibGps = $event->isianWajibGps($tipe);
+        if ($wajibGps && ! LokasiKegiatan::pakaiIzin($request, $event, $tipe)) {
+            return view('portal.tes.lokasi', [
+                'event' => $event, 'tipe' => $tipe,
+                'urlVerifikasi' => route('portal.tes.verifikasi-lokasi', [$event, $tipe]),
+            ]);
         }
 
         $mulai = $this->tes->startAttempt($event, $anggota->id, $tipe);
@@ -117,15 +115,10 @@ class TesController extends Controller
     public function verifikasiLokasi(Request $request, Event $event, string $tipe): RedirectResponse
     {
         $this->authorize('participate', $event);
-        abort_unless($tipe === 'posttest' && $event->posttest_gps_wajib, 404);
-        abort_unless($event->sesiTes()->where('tipe', $tipe)->where('status', 'aktif')->exists(), 403, 'Posttest belum dibuka.');
+        abort_unless(in_array($tipe, ['pretest', 'posttest'], true) && $event->isianWajibGps($tipe), 404);
+        abort_unless($event->sesiTes()->where('tipe', $tipe)->where('status', 'aktif')->exists(), 403, 'Sesi tes belum dibuka.');
 
-        $request->session()->forget('gps_posttest.'.$event->id);
-        $this->periksaLokasi($request, $event);
-        $request->session()->put('gps_posttest.'.$event->id, [
-            'konfigurasi' => $this->konfigurasiLokasi($event),
-            'berlaku_sampai' => now()->addMinutes(2)->timestamp,
-        ]);
+        LokasiKegiatan::izinkan($request, $event, $tipe);
 
         return to_route('portal.tes.show', [$event, $tipe]);
     }
@@ -135,8 +128,8 @@ class TesController extends Controller
         $this->authorize('participate', $event);
         abort_unless(in_array($tipe, ['pretest', 'posttest'], true), 404);
 
-        if ($tipe === 'posttest' && $event->posttest_gps_wajib) {
-            $this->periksaLokasi($request, $event);
+        if ($event->isianWajibGps($tipe)) {
+            LokasiKegiatan::periksa($request, $event);
         }
 
         $data = $request->validate([
@@ -162,9 +155,9 @@ class TesController extends Controller
         $sesi = SesiTes::where('event_id', $event->id)->where('tipe', $tipe)->first();
         abort_unless($sesi && $sesi->status === 'aktif', 403, 'Sesi tes tidak aktif.');
 
-        $wajibGps = $tipe === 'posttest' && $event->posttest_gps_wajib;
+        $wajibGps = $event->isianWajibGps($tipe);
         if ($wajibGps) {
-            $this->periksaLokasi($request, $event);
+            LokasiKegiatan::periksa($request, $event);
         }
 
         $data = $request->validate([
@@ -180,54 +173,10 @@ class TesController extends Controller
         $mulai = $wajibGps
             ? PesertaTesMulai::where('event_id', $event->id)->where('anggota_id', $anggotaId)->where('tipe', $tipe)->first()
             : $this->tes->startAttempt($event, $anggotaId, $tipe);
-        abort_unless($mulai, 403, 'Posttest belum dimulai.');
+        abort_unless($mulai, 403, 'Tes belum dimulai.');
         $score = $this->tes->submitAnswers($event, $mulai, $data['answers'] ?? [], $autoViolation || $request->boolean('timed_out'));
 
         return $this->submissionResponse($score, $autoViolation);
-    }
-
-    private function konfigurasiLokasi(Event $event): string
-    {
-        return implode(':', [auth()->id(), $event->posttest_lintang, $event->posttest_bujur, $event->posttest_radius_meter]);
-    }
-
-    private function periksaLokasi(Request $request, Event $event): void
-    {
-        abort_if($event->posttest_lintang === null || $event->posttest_bujur === null || $event->posttest_radius_meter < 25, 403, 'Panitia belum melengkapi lokasi posttest.');
-
-        $validator = Validator::make($request->only('lintang', 'bujur', 'akurasi'), [
-            'lintang' => ['required', 'numeric', 'between:-90,90'],
-            'bujur' => ['required', 'numeric', 'between:-180,180'],
-            'akurasi' => ['required', 'numeric', 'gt:0'],
-        ]);
-        if ($validator->fails()) {
-            $this->tolakLokasi($request, 'Aktifkan GPS dan beri izin lokasi kepada browser.');
-        }
-        $lokasi = $validator->validated();
-
-        if ((float) $lokasi['akurasi'] > min($event->posttest_radius_meter, 100)) {
-            $this->tolakLokasi($request, 'Lokasi belum cukup akurat. Dekati area yang terbuka dan coba lagi.');
-        }
-
-        $lintangPeserta = deg2rad((float) $lokasi['lintang']);
-        $lintangKegiatan = deg2rad($event->posttest_lintang);
-        $bedaBujur = deg2rad((float) $lokasi['bujur'] - $event->posttest_bujur);
-        $busur = sin(($lintangPeserta - $lintangKegiatan) / 2) ** 2
-            + cos($lintangPeserta) * cos($lintangKegiatan) * sin($bedaBujur / 2) ** 2;
-        $jarakMeter = 12_742_000 * asin(sqrt(min(1, $busur)));
-
-        if ($jarakMeter > $event->posttest_radius_meter) {
-            $this->tolakLokasi($request, 'Lokasi Anda berada di luar area posttest. Kembali ke lokasi kegiatan lalu coba lagi.');
-        }
-    }
-
-    private function tolakLokasi(Request $request, string $pesan): never
-    {
-        if ($request->expectsJson()) {
-            throw ValidationException::withMessages(['lokasi' => $pesan]);
-        }
-
-        throw new HttpResponseException(back()->withErrors(['lokasi' => $pesan]));
     }
 
     private function submissionResponse(?float $score, bool $autoViolation = false): RedirectResponse

@@ -82,6 +82,31 @@ class PortalEvaluationTest extends TestCase
             ->assertSessionHasErrors('jawaban.'.$b->id);
     }
 
+    public function test_afektif_terbatas_meminta_gps_dan_menolak_jawaban_di_luar_lokasi(): void
+    {
+        $event = $this->ctx['event'];
+        $event->update(['afektif_gps_wajib' => true, 'posttest_lintang' => -7.598, 'posttest_bujur' => 110.951, 'posttest_radius_meter' => 150]);
+        $sa = AfektifSubAspek::create(['event_id' => $event->id, 'nama_sub_aspek' => 'Sikap', 'urutan' => 1, 'aktif' => true]);
+        $butir = AfektifButir::create(['sub_aspek_id' => $sa->id, 'teks_butir' => 'Butir uji GPS', 'is_positif' => true, 'urutan' => 1]);
+        $lokasi = ['lintang' => -7.598, 'bujur' => 110.951, 'akurasi' => 15];
+        $diLuar = array_replace($lokasi, ['lintang' => -7.62]);
+        $jawaban = ['jawaban' => [$butir->id => 4]];
+        $form = route('portal.afektif.index', $event);
+        $simpan = route('portal.afektif.save', $event);
+
+        $this->actingAs($this->ctx['anggotaUser'])->get($form)->assertOk()->assertDontSee('Butir uji GPS');
+        $verifikasi = route('portal.afektif.verifikasi-lokasi', $event);
+        $this->postJson($simpan, $jawaban)->assertUnprocessable()->assertJsonValidationErrors('lokasi');
+        $this->postJson($verifikasi, $diLuar)->assertUnprocessable()->assertJsonValidationErrors('lokasi');
+        $this->post($verifikasi, $lokasi)->assertRedirect($form);
+        $this->get($form)->assertOk()->assertSee('Butir uji GPS');
+        $this->postJson($simpan, $jawaban + $diLuar)->assertUnprocessable()->assertJsonValidationErrors('lokasi');
+        $this->assertDatabaseCount('afektif_jawaban', 0);
+        $this->postJson($simpan, $jawaban + $lokasi)->assertOk()->assertJsonPath('url', $form);
+        $this->assertDatabaseHas('afektif_jawaban', ['butir_id' => $butir->id, 'skor' => 4]);
+        $this->get($form)->assertOk()->assertSee('sudah Anda kirim');
+    }
+
     public function test_angket_saved(): void
     {
         $event = $this->ctx['event'];

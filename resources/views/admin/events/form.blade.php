@@ -3,6 +3,7 @@
 @section('title', isset($event) ? 'Edit Event — ' . $event->nama_event : 'Buat Kegiatan Baitul Arqam Baru')
 
 @section('content')
+@include('admin.events.partials.peta-lokasi-tes')
 <div class="space-y-6">
     {{-- Breadcrumbs Navigation --}}
     <div>
@@ -85,24 +86,39 @@
                         </div>
                     </div>
 
-                    <fieldset class="border border-slate-200 rounded-xl p-4 space-y-3" x-data="{ wajibGps: @js((bool) old('posttest_gps_wajib', $event->posttest_gps_wajib ?? false)) }">
-                        <legend class="px-1 text-xs font-bold text-slate-800">Lokasi posttest online</legend>
-                        <label class="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                            <input type="hidden" name="posttest_gps_wajib" value="0">
-                            <input type="checkbox" name="posttest_gps_wajib" value="1" x-model="wajibGps" @checked(old('posttest_gps_wajib', $event->posttest_gps_wajib ?? false))>
-                            Wajib GPS dan berada di lokasi kegiatan
-                        </label>
+                    <fieldset class="border border-slate-200 rounded-xl p-4 space-y-3" x-data="petaLokasiTes(@js((bool) old('pretest_gps_wajib', $event->pretest_gps_wajib ?? false)), @js((bool) old('posttest_gps_wajib', $event->posttest_gps_wajib ?? false)), @js((bool) old('afektif_gps_wajib', $event->afektif_gps_wajib ?? false)))">
+                        <legend class="px-1 text-xs font-bold text-slate-800">Lokasi pengisian online</legend>
+                        <div class="flex flex-wrap gap-x-5 gap-y-2">
+                            <label class="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                                <input type="hidden" name="pretest_gps_wajib" value="0">
+                                <input type="checkbox" name="pretest_gps_wajib" value="1" x-model="wajibPretest" @checked(old('pretest_gps_wajib', $event->pretest_gps_wajib ?? false))>
+                                Wajib GPS saat pretest
+                            </label>
+                            <label class="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                                <input type="hidden" name="posttest_gps_wajib" value="0">
+                                <input type="checkbox" name="posttest_gps_wajib" value="1" x-model="wajibPosttest" @checked(old('posttest_gps_wajib', $event->posttest_gps_wajib ?? false))>
+                                Wajib GPS saat posttest
+                            </label>
+                            <label class="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                                <input type="hidden" name="afektif_gps_wajib" value="0">
+                                <input type="checkbox" name="afektif_gps_wajib" value="1" x-model="wajibAfektif" @checked(old('afektif_gps_wajib', $event->afektif_gps_wajib ?? false))>
+                                Wajib GPS saat mengisi Afektif
+                            </label>
+                        </div>
                         <div x-show="wajibGps" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <p id="petunjuk-peta-tes" class="text-xs text-slate-600 sm:col-span-3">Klik titik kegiatan di peta atau isi koordinat secara manual. Lingkaran menunjukkan radius yang diizinkan.</p>
+                            <div x-ref="petaTes" aria-label="Pilih titik kegiatan" aria-describedby="petunjuk-peta-tes"
+                                 class="h-64 rounded-lg border border-slate-200 bg-slate-100 sm:col-span-3 relative z-0"></div>
                             @foreach(['posttest_lintang' => 'Lintang', 'posttest_bujur' => 'Bujur', 'posttest_radius_meter' => 'Radius (meter)'] as $field => $label)
                                 <div>
                                     <label for="{{ $field }}" class="block mb-1 text-xs font-semibold text-slate-700">{{ $label }}</label>
-                                    <input id="{{ $field }}" name="{{ $field }}" type="number" step="{{ $field === 'posttest_radius_meter' ? '1' : 'any' }}"
+                                    <input id="{{ $field }}" name="{{ $field }}" x-ref="{{ $field }}" @change="perbaruiTitik(true)" type="number" step="{{ $field === 'posttest_radius_meter' ? '1' : 'any' }}"
                                            :required="wajibGps" value="{{ old($field, $event?->{$field} ?? ($field === 'posttest_radius_meter' ? 150 : '')) }}"
                                            class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
                                     @error($field)<p class="text-xs text-rose-700 mt-1">{{ $message }}</p>@enderror
                                 </div>
                             @endforeach
-                            <p class="text-xs text-slate-600 sm:col-span-3">Salin lintang dan bujur titik kegiatan dari peta. Radius dapat diatur antara 25 dan 10.000 meter.</p>
+                            <p class="text-xs text-slate-600 sm:col-span-3">Pretest, posttest, dan Afektif memakai titik dan radius yang sama. Radius dapat diatur antara 25 dan 10.000 meter.</p>
                         </div>
                     </fieldset>
 

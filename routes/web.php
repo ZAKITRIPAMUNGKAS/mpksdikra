@@ -245,6 +245,7 @@ Route::middleware(['auth', 'role:anggota'])->prefix('portal')->name('portal.')->
     Route::post('/tes/{event}/{tipe}/autosave', [PortalTesController::class, 'autosave'])->name('tes.autosave');
 
     Route::get('/afektif/{event}', [PortalAfektifController::class, 'index'])->name('afektif.index');
+    Route::post('/afektif/{event}/verifikasi-lokasi', [PortalAfektifController::class, 'verifikasiLokasi'])->name('afektif.verifikasi-lokasi');
     Route::post('/afektif/{event}', [PortalAfektifController::class, 'save'])->name('afektif.save');
 
     Route::get('/angket/{event}', [PortalAngketController::class, 'index'])->name('angket.index');

@@ -16,7 +16,9 @@ class Event extends Model
         'tanggal_mulai',
         'tanggal_selesai',
         'lokasi',
+        'pretest_gps_wajib',
         'posttest_gps_wajib',
+        'afektif_gps_wajib',
         'posttest_lintang',
         'posttest_bujur',
         'posttest_radius_meter',
@@ -61,7 +63,9 @@ class Event extends Model
             'tanggal_selesai' => 'date',
             'tanggal_terbit_sertifikat' => 'date',
             'kuota' => 'integer',
+            'pretest_gps_wajib' => 'boolean',
             'posttest_gps_wajib' => 'boolean',
+            'afektif_gps_wajib' => 'boolean',
             'posttest_lintang' => 'float',
             'posttest_bujur' => 'float',
             'posttest_radius_meter' => 'integer',
@@ -73,6 +77,16 @@ class Event extends Model
             'gunakan_grade' => 'boolean',
             'rtl_wajib' => 'boolean',
         ];
+    }
+
+    public function isianWajibGps(string $tipe): bool
+    {
+        return match ($tipe) {
+            'pretest' => (bool) $this->pretest_gps_wajib,
+            'posttest' => (bool) $this->posttest_gps_wajib,
+            'afektif' => (bool) $this->afektif_gps_wajib,
+            default => false,
+        };
     }
 
     public function getBobotKomposisi(): array

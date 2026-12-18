@@ -1,5 +1,5 @@
 <script>
-    function lokasiPosttest(umurMaksimum = 0) {
+    function lokasiTes(umurMaksimum = 0) {
         return new Promise((resolve, reject) => {
             if (!window.isSecureContext || !navigator.geolocation) {
                 reject(new Error('GPS memerlukan browser yang mendukung lokasi dan koneksi HTTPS.'));

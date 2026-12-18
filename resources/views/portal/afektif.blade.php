@@ -86,7 +86,39 @@
                 <a href="{{ route('portal.dashboard') }}" class="mt-3 inline-flex items-center min-h-11 px-4 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold text-xs">Kembali ke Beranda</a>
             </div>
         @else
-    <form method="POST" action="{{ route('portal.afektif.save', $event) }}" class="space-y-4 sm:space-y-6">
+    @if($wajibGps ?? false)
+        @include('portal.tes.lokasi-script')
+    @endif
+    <form method="POST" action="{{ route('portal.afektif.save', $event) }}" class="space-y-4 sm:space-y-6"
+        @if($wajibGps ?? false)
+            x-data="{ mengirim: false, pesanGps: '', async kirimDenganGps() {
+                if (this.mengirim) return;
+                this.mengirim = true;
+                this.pesanGps = '';
+                const form = this.$el;
+                try {
+                    const lokasi = await lokasiTes();
+                    const data = new FormData(form);
+                    for (const [kolom, nilai] of Object.entries(lokasi)) data.set(kolom, nilai);
+                    const respons = await fetch(form.action, {method: 'POST', body: data, headers: {Accept: 'application/json'}});
+                    if (respons.ok) {
+                        const tujuan = respons.redirected ? respons.url : (await respons.json()).url;
+                        window.location.assign(tujuan);
+                        return;
+                    }
+                    if (respons.status === 422) {
+                        const hasil = await respons.json();
+                        this.pesanGps = Object.values(hasil.errors || {}).flat()[0] || 'Periksa isian Anda dan coba lagi.';
+                    } else {
+                        this.pesanGps = 'Jawaban belum dapat dikirim. Periksa koneksi dan coba lagi.';
+                    }
+                } catch (e) {
+                    this.pesanGps = e.message;
+                } finally {
+                    this.mengirim = false;
+                }
+            } }" @submit.prevent="kirimDenganGps()"
+        @endif>
         @csrf
         @if($errors->has('jawaban') || $errors->has('jawaban.*'))
             <div role="alert" class="bg-amber-50 border border-amber-200 rounded-xl p-5 text-sm text-amber-900">
@@ -132,8 +164,11 @@
         <div class="fixed bottom-[calc(3.5rem+max(0.5rem,env(safe-area-inset-bottom,0px)))] inset-x-0 z-20 lg:sticky lg:bottom-4 lg:inset-auto px-4 py-3 lg:p-4 bg-white/95 backdrop-blur-md lg:rounded-2xl border-t lg:border border-slate-200/90 shadow-[0_-4px_12px_rgba(15,23,42,0.06)] lg:shadow-md flex items-center justify-between gap-3">
             <div class="text-xs text-slate-600 font-medium">
                 Terisi <strong class="text-slate-900" x-text="filled"></strong>/{{ $totalButir }} butir
+                @if($wajibGps ?? false)
+                    <p x-show="pesanGps" x-text="pesanGps" x-cloak role="alert" class="mt-1 text-rose-700"></p>
+                @endif
             </div>
-            <button type="submit" class="min-h-11 px-5 sm:px-6 bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition cursor-pointer shrink-0">
+            <button type="submit" @if($wajibGps ?? false) :disabled="mengirim" @endif class="min-h-11 px-5 sm:px-6 bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition cursor-pointer shrink-0 disabled:opacity-60">
                 Simpan Jawaban Afektif &rarr;
             </button>
         </div>

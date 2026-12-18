@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\TesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -76,41 +77,63 @@ class TesFixOnlineTest extends TestCase
         $this->assertResult();
     }
 
-    public function test_posttest_terbatas_memeriksa_lokasi_sebelum_mulai_dan_menerima_jawaban(): void
+    public static function tipeTesGps(): array
+    {
+        return ['pretest' => ['pretest'], 'posttest' => ['posttest']];
+    }
+
+    #[DataProvider('tipeTesGps')]
+    public function test_tes_terbatas_memeriksa_lokasi_sebelum_mulai_dan_menerima_jawaban(string $tipe): void
     {
         $this->attempt->delete();
+        $this->sesi->update(['tipe' => $tipe]);
+        Soal::findOrFail($this->answer['soal_id'])->update(['tipe' => $tipe]);
         $this->event->update([
-            'posttest_gps_wajib' => true, 'posttest_lintang' => -7.598, 'posttest_bujur' => 110.951,
+            $tipe.'_gps_wajib' => true, 'posttest_lintang' => -7.598, 'posttest_bujur' => 110.951,
             'posttest_radius_meter' => 150,
         ]);
         $lokasi = ['lintang' => -7.598, 'bujur' => 110.951, 'akurasi' => 15];
         $diLuar = array_replace($lokasi, ['lintang' => -7.610]);
-        $lokasiUrl = route('portal.tes.verifikasi-lokasi', [$this->event, 'posttest']);
-        $this->actingAs($this->user)->get($this->url('show'))->assertOk()->assertViewIs('portal.tes.lokasi');
+        $lokasiUrl = $this->url('verifikasi-lokasi', $tipe);
+        $this->actingAs($this->user)->get($this->url('show', $tipe))->assertOk()->assertViewIs('portal.tes.lokasi');
         $this->assertDatabaseCount('peserta_tes_mulai', 0);
 
         $this->postJson($lokasiUrl, $diLuar)->assertUnprocessable()->assertJsonValidationErrors('lokasi');
         $this->postJson($lokasiUrl, array_replace($lokasi, ['akurasi' => 400]))->assertUnprocessable()->assertJsonValidationErrors('lokasi');
-        $this->post($lokasiUrl, $lokasi)->assertRedirect($this->url('show'));
-        $this->get($this->url('show'))->assertOk()->assertViewIs('portal.tes.take');
+        $this->post($lokasiUrl, $lokasi)->assertRedirect($this->url('show', $tipe));
+        $this->get($this->url('show', $tipe))->assertOk()->assertViewIs('portal.tes.take');
 
-        $this->postJson($this->url('autosave'), $this->answer)->assertUnprocessable();
-        $this->postJson($this->url('submit'), $diLuar + ['answers' => [$this->answer]])->assertUnprocessable()->assertJsonValidationErrors('lokasi');
+        $this->postJson($this->url('autosave', $tipe), $this->answer)->assertUnprocessable();
+        $this->postJson($this->url('submit', $tipe), $diLuar + ['answers' => [$this->answer]])->assertUnprocessable()->assertJsonValidationErrors('lokasi');
         $this->assertDatabaseCount('jawaban_peserta', 0);
-        $this->postJson($this->url('autosave'), $this->answer + $lokasi)->assertNoContent();
-        $this->post($this->url('submit'), $lokasi + ['answers' => [$this->answer]])->assertRedirect(route('portal.tes.index'));
+        $this->postJson($this->url('autosave', $tipe), $this->answer + $lokasi)->assertNoContent();
+        $this->post($this->url('submit', $tipe), $lokasi + ['answers' => [$this->answer]])->assertRedirect(route('portal.tes.index'));
     }
 
-    public function test_admin_mengatur_gps_posttest_dari_kelola_event(): void
+    public function test_admin_mengatur_gps_kedua_tes_dari_kelola_event(): void
     {
         $admin = User::findOrFail($this->event->created_by);
         $url = route('admin.events.update', $this->event);
-        $data = ['nama_event' => $this->event->nama_event, 'status' => 'berlangsung', 'tanggal_mulai' => today()->toDateString(), 'tanggal_selesai' => today()->toDateString(), 'posttest_gps_wajib' => 1];
+        $data = ['nama_event' => $this->event->nama_event, 'status' => 'berlangsung', 'tanggal_mulai' => today()->toDateString(), 'tanggal_selesai' => today()->toDateString(), 'pretest_gps_wajib' => 1, 'posttest_gps_wajib' => 1, 'afektif_gps_wajib' => 1];
         $this->actingAs($admin)->put($url, $data)->assertSessionHasErrors(['posttest_lintang', 'posttest_bujur', 'posttest_radius_meter']);
         $this->put($url, $data + ['posttest_lintang' => -7.598, 'posttest_bujur' => 110.951, 'posttest_radius_meter' => 150])
             ->assertRedirect(route('admin.events.show', $this->event));
-        $this->assertDatabaseHas('events', ['id' => $this->event->id, 'posttest_gps_wajib' => true, 'posttest_radius_meter' => 150]);
-        $this->get(route('admin.events.edit', $this->event))->assertOk()->assertSee('Wajib GPS dan berada di lokasi kegiatan');
+        $this->assertDatabaseHas('events', ['id' => $this->event->id, 'pretest_gps_wajib' => true, 'posttest_gps_wajib' => true, 'afektif_gps_wajib' => true, 'posttest_radius_meter' => 150]);
+        $this->get(route('admin.events.edit', $this->event))->assertOk()
+            ->assertSee('Wajib GPS saat pretest')->assertSee('Wajib GPS saat posttest')->assertSee('Wajib GPS saat mengisi Afektif')->assertSee('Pilih titik kegiatan');
+    }
+
+    public function test_verifikasi_lokasi_pretest_tidak_membuka_posttest(): void
+    {
+        $this->event->update([
+            'pretest_gps_wajib' => true, 'posttest_gps_wajib' => true, 'posttest_lintang' => -7.598,
+            'posttest_bujur' => 110.951, 'posttest_radius_meter' => 150,
+        ]);
+        SesiTes::create(['event_id' => $this->event->id, 'tipe' => 'pretest', 'status' => 'aktif', 'durasi_menit' => 1]);
+        $this->actingAs($this->user)->post($this->url('verifikasi-lokasi', 'pretest'), ['lintang' => -7.598, 'bujur' => 110.951, 'akurasi' => 15])
+            ->assertRedirect($this->url('show', 'pretest'));
+        $this->get($this->url('show'))->assertOk()->assertViewIs('portal.tes.lokasi');
+        $this->get($this->url('show', 'pretest'))->assertOk()->assertViewIs('portal.tes.take');
     }
 
     public function test_late_manual_submit_and_automatic_submit_past_grace_are_rejected(): void
@@ -207,9 +230,9 @@ class TesFixOnlineTest extends TestCase
         $this->actingAs($this->user)->get('/portal')->assertRedirect(route('portal.dashboard'));
     }
 
-    private function url(string $action): string
+    private function url(string $action, string $tipe = 'posttest'): string
     {
-        return route('portal.tes.'.$action, [$this->event, 'posttest']);
+        return route('portal.tes.'.$action, [$this->event, $tipe]);
     }
 
     private function assertResult(): void

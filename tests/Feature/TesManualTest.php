@@ -103,6 +103,27 @@ class TesManualTest extends TestCase
         $this->assertSame(2, JawabanPeserta::where('anggota_id', $anggota->id)->whereNull('pilihan_id')->count());
     }
 
+    public function test_dua_admin_bisa_menyimpan_baris_berbeda_tanpa_menimpa_data_baru(): void
+    {
+        $a = $this->peserta();
+        $b = $this->peserta();
+        $adminLain = User::factory()->create(['role' => 'admin', 'status' => 'aktif']);
+        $url = route('admin.events.tes-manual.index', [$this->event, 'posttest']);
+        $tes = app(TesService::class);
+        $tes->simpanJawabanManual($this->event, $a->id, 'posttest', 'DDDA', $this->admin->id);
+        $versi = $this->actingAs($adminLain)->getJson($url)->assertOk()->json('versi');
+        $this->actingAs($this->admin)->post($url, ['jawaban' => [$a->id => 'ACBD'], 'awal' => [$a->id => 'DDDA']])->assertSessionHasNoErrors();
+        $this->actingAs($adminLain)->post($url, [
+            'jawaban' => [$a->id => 'DDDA', $b->id => 'ACBD'], 'awal' => [$a->id => 'DDDA', $b->id => ''],
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('penilaian_akhir', ['anggota_id' => $a->id, 'nilai_posttest' => 100]);
+        $this->assertDatabaseHas('penilaian_akhir', ['anggota_id' => $b->id, 'nilai_posttest' => 100]);
+        $this->assertNotSame($versi, $this->getJson($url)->json('versi'));
+
+        $this->post($url, ['jawaban' => [$a->id => 'A---'], 'awal' => [$a->id => 'DDDA']])->assertSessionHasErrors('jawaban.'.$a->id);
+        $this->assertDatabaseHas('penilaian_akhir', ['anggota_id' => $a->id, 'nilai_posttest' => 100]);
+    }
+
     public function test_wrong_length_or_invalid_letter_is_rejected_without_saving(): void
     {
         $a = $this->peserta();

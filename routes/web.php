@@ -240,6 +240,7 @@ Route::middleware(['auth', 'role:anggota'])->prefix('portal')->name('portal.')->
 
     Route::get('/tes', [PortalTesController::class, 'index'])->name('tes.index');
     Route::get('/tes/{event}/{tipe}', [PortalTesController::class, 'show'])->name('tes.show');
+    Route::post('/tes/{event}/{tipe}/verifikasi-lokasi', [PortalTesController::class, 'verifikasiLokasi'])->name('tes.verifikasi-lokasi');
     Route::post('/tes/{event}/{tipe}', [PortalTesController::class, 'submit'])->name('tes.submit');
     Route::post('/tes/{event}/{tipe}/autosave', [PortalTesController::class, 'autosave'])->name('tes.autosave');
 

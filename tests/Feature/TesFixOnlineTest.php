@@ -76,6 +76,43 @@ class TesFixOnlineTest extends TestCase
         $this->assertResult();
     }
 
+    public function test_posttest_terbatas_memeriksa_lokasi_sebelum_mulai_dan_menerima_jawaban(): void
+    {
+        $this->attempt->delete();
+        $this->event->update([
+            'posttest_gps_wajib' => true, 'posttest_lintang' => -7.598, 'posttest_bujur' => 110.951,
+            'posttest_radius_meter' => 150,
+        ]);
+        $lokasi = ['lintang' => -7.598, 'bujur' => 110.951, 'akurasi' => 15];
+        $diLuar = array_replace($lokasi, ['lintang' => -7.610]);
+        $lokasiUrl = route('portal.tes.verifikasi-lokasi', [$this->event, 'posttest']);
+        $this->actingAs($this->user)->get($this->url('show'))->assertOk()->assertViewIs('portal.tes.lokasi');
+        $this->assertDatabaseCount('peserta_tes_mulai', 0);
+
+        $this->postJson($lokasiUrl, $diLuar)->assertUnprocessable()->assertJsonValidationErrors('lokasi');
+        $this->postJson($lokasiUrl, array_replace($lokasi, ['akurasi' => 400]))->assertUnprocessable()->assertJsonValidationErrors('lokasi');
+        $this->post($lokasiUrl, $lokasi)->assertRedirect($this->url('show'));
+        $this->get($this->url('show'))->assertOk()->assertViewIs('portal.tes.take');
+
+        $this->postJson($this->url('autosave'), $this->answer)->assertUnprocessable();
+        $this->postJson($this->url('submit'), $diLuar + ['answers' => [$this->answer]])->assertUnprocessable()->assertJsonValidationErrors('lokasi');
+        $this->assertDatabaseCount('jawaban_peserta', 0);
+        $this->postJson($this->url('autosave'), $this->answer + $lokasi)->assertNoContent();
+        $this->post($this->url('submit'), $lokasi + ['answers' => [$this->answer]])->assertRedirect(route('portal.tes.index'));
+    }
+
+    public function test_admin_mengatur_gps_posttest_dari_kelola_event(): void
+    {
+        $admin = User::findOrFail($this->event->created_by);
+        $url = route('admin.events.update', $this->event);
+        $data = ['nama_event' => $this->event->nama_event, 'status' => 'berlangsung', 'tanggal_mulai' => today()->toDateString(), 'tanggal_selesai' => today()->toDateString(), 'posttest_gps_wajib' => 1];
+        $this->actingAs($admin)->put($url, $data)->assertSessionHasErrors(['posttest_lintang', 'posttest_bujur', 'posttest_radius_meter']);
+        $this->put($url, $data + ['posttest_lintang' => -7.598, 'posttest_bujur' => 110.951, 'posttest_radius_meter' => 150])
+            ->assertRedirect(route('admin.events.show', $this->event));
+        $this->assertDatabaseHas('events', ['id' => $this->event->id, 'posttest_gps_wajib' => true, 'posttest_radius_meter' => 150]);
+        $this->get(route('admin.events.edit', $this->event))->assertOk()->assertSee('Wajib GPS dan berada di lokasi kegiatan');
+    }
+
     public function test_late_manual_submit_and_automatic_submit_past_grace_are_rejected(): void
     {
         $this->actingAs($this->user);

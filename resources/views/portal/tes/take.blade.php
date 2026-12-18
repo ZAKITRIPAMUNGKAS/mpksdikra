@@ -3,6 +3,9 @@
 @section('title', ucfirst($tipe) . ' — ' . $event->nama_event)
 
 @section('content')
+@if($wajibGps ?? false)
+    @include('portal.tes.lokasi-script')
+@endif
 @php
     $attemptTimestamp = isset($mulai) && $mulai->waktu_mulai ? $mulai->waktu_mulai->getTimestamp() : 0;
     $attemptStorageKey = 'arqam_cbt_v_' . $event->id . '_' . $tipe . '_' . auth()->id() . '_' . $attemptTimestamp;
@@ -19,6 +22,7 @@
         total: {{ $questions->count() }},
         initialRemaining: {{ $remaining }},
         autosaveUrl: '{{ route('portal.tes.autosave', [$event, $tipe]) }}',
+        wajibGps: @js($wajibGps ?? false),
         savedAnswers: @js((object) $savedAnswers),
         storageKey: '{{ $attemptStorageKey }}'
     })">
@@ -71,8 +75,20 @@
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {{-- Left: List of Questions --}}
         <div class="lg:col-span-8 space-y-3.5 sm:space-y-5">
+            @error('lokasi')
+                <p role="alert" class="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{{ $message }}</p>
+            @enderror
+            <div x-show="gpsError" x-cloak class="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">
+                <p x-text="gpsError"></p>
+                <button type="button" x-show="gpsGagalSaatKirim" @click="cleanupAndSubmit()" class="mt-1 font-semibold underline">Coba kirim lagi</button>
+            </div>
             <form method="POST" action="{{ route('portal.tes.submit', [$event, $tipe]) }}" id="tes-form" class="space-y-3.5 sm:space-y-5">
                 @csrf
+                @if($wajibGps ?? false)
+                    <input type="hidden" name="lintang">
+                    <input type="hidden" name="bujur">
+                    <input type="hidden" name="akurasi">
+                @endif
                 <input type="hidden" name="auto_submitted" id="auto-submitted-input" value="0">
                 <input type="hidden" name="timed_out" id="timed-out-input" value="0">
 
@@ -299,6 +315,9 @@ function cbtExam(config) {
         pendingAnswers: new Map(),
         savingDraft: false,
         draftSaveFailed: false,
+        gpsError: '',
+        gpsGagalSaatKirim: false,
+        menungguGps: false,
         mobileNavOpen: false,
         showConfirmModal: false,
         showViolationModal: false,
@@ -429,12 +448,30 @@ function cbtExam(config) {
             this.cleanupAndSubmit();
         },
 
-        cleanupAndSubmit() {
-            if (this.isSubmitting) return;
+        async cleanupAndSubmit() {
+            if (this.isSubmitting || this.menungguGps) return;
+            const form = document.getElementById('tes-form');
+            if (config.wajibGps) {
+                this.menungguGps = true;
+                this.showConfirmModal = false;
+                try {
+                    const lokasi = await lokasiPosttest();
+                    for (const [kolom, nilai] of Object.entries(lokasi)) form.elements.namedItem(kolom).value = nilai;
+                    this.gpsError = '';
+                    this.gpsGagalSaatKirim = false;
+                } catch (error) {
+                    this.gpsError = error.message;
+                    this.gpsGagalSaatKirim = true;
+                    this.autoSubmitting = false;
+                    return;
+                } finally {
+                    this.menungguGps = false;
+                }
+            }
             this.isSubmitting = true;
             window.removeEventListener('beforeunload', this._onBeforeUnload);
             sessionStorage.removeItem(config.storageKey);
-            document.getElementById('tes-form')?.submit();
+            form?.submit();
         },
 
         tick() {
@@ -475,13 +512,22 @@ function cbtExam(config) {
             while (this.pendingAnswers.size > 0 && !this.isSubmitting) {
                 const [soalId, pilihanId] = this.pendingAnswers.entries().next().value;
                 try {
+                    const lokasi = config.wajibGps ? await lokasiPosttest(5000) : {};
                     const response = await fetch(config.autosaveUrl, {
                         method: 'POST',
                         headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token},
-                        body: JSON.stringify({soal_id: soalId, pilihan_id: pilihanId}),
+                        body: JSON.stringify({soal_id: soalId, pilihan_id: pilihanId, ...lokasi}),
                         keepalive: true,
                     });
-                    if (!response.ok) break;
+                    if (!response.ok) {
+                        if (config.wajibGps && response.status === 422) {
+                            const data = await response.json();
+                            this.gpsError = data.errors?.lokasi?.[0] || '';
+                        }
+                        break;
+                    }
+
+                    if (!this.gpsGagalSaatKirim) this.gpsError = '';
 
                     if (this.pendingAnswers.get(soalId) === pilihanId) {
                         this.pendingAnswers.delete(soalId);
@@ -491,7 +537,8 @@ function cbtExam(config) {
                             sessionStorage.removeItem(draftKey);
                         }
                     }
-                } catch {
+                } catch (error) {
+                    if (config.wajibGps && !this.gpsGagalSaatKirim) this.gpsError = error.message;
                     break;
                 }
             }

@@ -348,11 +348,20 @@ class EventController extends Controller
 
     private function validated(Request $request, ?Event $event = null): array
     {
+        $wajibGps = $request->boolean('posttest_gps_wajib', (bool) $event?->posttest_gps_wajib);
+        $koordinat = $wajibGps ? 'required' : 'nullable';
+        if ($wajibGps && $event) {
+            $request->mergeIfMissing($event->only(['posttest_lintang', 'posttest_bujur', 'posttest_radius_meter']));
+        }
         $data = $request->validate([
             'nama_event' => ['required', 'string', 'max:255'],
             'tanggal_mulai' => ['required', 'date'],
             'tanggal_selesai' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
             'lokasi' => ['nullable', 'string', 'max:255'],
+            'posttest_gps_wajib' => ['sometimes', 'boolean'],
+            'posttest_lintang' => [$koordinat, 'numeric', 'between:-90,90'],
+            'posttest_bujur' => [$koordinat, 'numeric', 'between:-180,180'],
+            'posttest_radius_meter' => [$koordinat, 'integer', 'between:25,10000'],
             'link_grup_wa' => ['nullable', 'url', 'max:255', 'starts_with:https://chat.whatsapp.com/'],
             'deskripsi' => ['nullable', 'string'],
             'kuota' => ['nullable', 'integer', 'min:1', 'max:65535'],

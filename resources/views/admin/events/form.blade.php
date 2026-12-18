@@ -85,6 +85,27 @@
                         </div>
                     </div>
 
+                    <fieldset class="border border-slate-200 rounded-xl p-4 space-y-3" x-data="{ wajibGps: @js((bool) old('posttest_gps_wajib', $event->posttest_gps_wajib ?? false)) }">
+                        <legend class="px-1 text-xs font-bold text-slate-800">Lokasi posttest online</legend>
+                        <label class="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                            <input type="hidden" name="posttest_gps_wajib" value="0">
+                            <input type="checkbox" name="posttest_gps_wajib" value="1" x-model="wajibGps" @checked(old('posttest_gps_wajib', $event->posttest_gps_wajib ?? false))>
+                            Wajib GPS dan berada di lokasi kegiatan
+                        </label>
+                        <div x-show="wajibGps" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            @foreach(['posttest_lintang' => 'Lintang', 'posttest_bujur' => 'Bujur', 'posttest_radius_meter' => 'Radius (meter)'] as $field => $label)
+                                <div>
+                                    <label for="{{ $field }}" class="block mb-1 text-xs font-semibold text-slate-700">{{ $label }}</label>
+                                    <input id="{{ $field }}" name="{{ $field }}" type="number" step="{{ $field === 'posttest_radius_meter' ? '1' : 'any' }}"
+                                           :required="wajibGps" value="{{ old($field, $event?->{$field} ?? ($field === 'posttest_radius_meter' ? 150 : '')) }}"
+                                           class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                                    @error($field)<p class="text-xs text-rose-700 mt-1">{{ $message }}</p>@enderror
+                                </div>
+                            @endforeach
+                            <p class="text-xs text-slate-600 sm:col-span-3">Salin lintang dan bujur titik kegiatan dari peta. Radius dapat diatur antara 25 dan 10.000 meter.</p>
+                        </div>
+                    </fieldset>
+
                     <div>
                         <label class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">Deskripsi Singkat Kegiatan</label>
                         <textarea name="deskripsi" rows="3" placeholder="Informasi sasaran kader, tema perkaderan, atau catatan pelaksanaan..."

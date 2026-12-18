@@ -14,10 +14,12 @@ use App\Services\TesService;
 use App\Support\LembarJawabanGrafik;
 use App\Support\LembarJawabanLayout;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use InvalidArgumentException;
 
@@ -28,7 +30,7 @@ class TesManualController extends Controller
         private readonly NilaiService $nilai
     ) {}
 
-    public function index(Event $event, string $tipe): View
+    public function index(Request $request, Event $event, string $tipe): View|JsonResponse
     {
         abort_unless(in_array($tipe, ['pretest', 'posttest'], true), 404);
 
@@ -44,13 +46,18 @@ class TesManualController extends Controller
 
         $status = PesertaTesMulai::where('event_id', $event->id)
             ->where('tipe', $tipe)
+            ->orderBy('anggota_id')
             ->get()
             ->keyBy('anggota_id');
 
         $kolom = $tipe === 'pretest' ? 'nilai_pretest' : 'nilai_posttest';
-        $nilai = PenilaianAkhir::where('event_id', $event->id)->pluck($kolom, 'anggota_id');
+        $nilai = PenilaianAkhir::where('event_id', $event->id)->orderBy('anggota_id')->pluck($kolom, 'anggota_id');
 
         $tersimpan = $this->jawabanManualTersimpan($event, $soal, $status);
+        $versi = hash('sha256', json_encode([$soal->modelKeys(), $peserta->modelKeys(), $status, $nilai, $tersimpan], JSON_THROW_ON_ERROR));
+        if ($request->expectsJson()) {
+            return response()->json(['versi' => $versi])->header('Cache-Control', 'private, no-store');
+        }
 
         $layout = null;
         $layoutError = null;
@@ -98,6 +105,7 @@ class TesManualController extends Controller
                 ['label' => 'Cetak Lembar Jawaban', 'url' => route('admin.events.tes-manual.cetak', [$event, $tipe, 'jawaban']), 'tabBaru' => false, 'pilihPeserta' => true],
             ],
             'storeUrl' => route('admin.events.tes-manual.store', [$event, $tipe]),
+            'versiSinkronisasi' => $versi,
             'destroyUrl' => route('admin.events.tes-manual.destroy', [$event, $tipe, '__ID__']),
             'ulangUrl' => route('admin.events.tes-manual.ulang', [$event, $tipe, '__ID__']),
             'ulangLabel' => 'Ulang Tes',
@@ -118,6 +126,8 @@ class TesManualController extends Controller
         $data = $request->validate([
             'jawaban' => ['required', 'array'],
             'jawaban.*' => ['nullable', 'string', 'max:500'],
+            'awal' => ['sometimes', 'array'],
+            'awal.*' => ['nullable', 'string', 'max:500'],
         ]);
 
         $soal = $this->tes->soalBerurutan($event, $tipe);
@@ -130,12 +140,14 @@ class TesManualController extends Controller
         $tersimpan = $this->jawabanManualTersimpan($event, $soal, $status);
 
         $antrian = [];
+        $dasar = [];
         $errors = [];
         foreach ($data['jawaban'] as $anggotaId => $jawaban) {
             $anggotaId = (int) $anggotaId;
             $jawaban = $this->tes->normalisasiJawaban($jawaban);
+            $dilihat = $this->tes->normalisasiJawaban($data['awal'][$anggotaId] ?? '');
 
-            if ($jawaban === '' || ($tersimpan[$anggotaId] ?? null) === $jawaban) {
+            if ($jawaban === '' || ($tersimpan[$anggotaId] ?? null) === $jawaban || (isset($data['awal']) && $dilihat === $jawaban)) {
                 continue;
             }
 
@@ -154,6 +166,7 @@ class TesManualController extends Controller
             try {
                 $this->tes->petakanJawabanManual($soal, $jawaban);
                 $antrian[$anggotaId] = $jawaban;
+                $dasar[$anggotaId] = isset($data['awal']) ? $dilihat : ($tersimpan[$anggotaId] ?? '');
             } catch (InvalidArgumentException $e) {
                 $errors["jawaban.$anggotaId"] = $e->getMessage();
             }
@@ -167,14 +180,37 @@ class TesManualController extends Controller
             return back()->with('warning', 'Tidak ada jawaban baru atau perubahan yang disimpan.');
         }
 
-        DB::transaction(function () use ($event, $tipe, $antrian) {
+        $jumlah = DB::transaction(function () use ($event, $tipe, $soal, $antrian, $dasar) {
+            Event::whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $statusTerbaru = PesertaTesMulai::where('event_id', $event->id)->where('tipe', $tipe)
+                ->whereIn('anggota_id', array_keys($antrian))->get()->keyBy('anggota_id');
+            $jawabanTerbaru = $this->jawabanManualTersimpan($event, $soal, $statusTerbaru);
+            $jumlah = 0;
             foreach ($antrian as $anggotaId => $jawaban) {
-                $this->tes->simpanJawabanManual($event, $anggotaId, $tipe, $jawaban, (int) auth()->id());
+                $sekarang = $jawabanTerbaru[$anggotaId] ?? '';
+                if ($sekarang === $jawaban) {
+                    continue;
+                }
+                if ($sekarang !== $dasar[$anggotaId]) {
+                    throw ValidationException::withMessages(["jawaban.$anggotaId" => 'Jawaban berubah sejak halaman dibuka. Bandingkan draf dengan jawaban tersimpan sebelum menyimpan ulang.']);
+                }
+                try {
+                    $this->tes->simpanJawabanManual($event, $anggotaId, $tipe, $jawaban, (int) auth()->id());
+                    $jumlah++;
+                } catch (InvalidArgumentException $e) {
+                    throw ValidationException::withMessages(["jawaban.$anggotaId" => $e->getMessage()]);
+                }
             }
-            $this->nilai->hitungUlang($event);
-        });
+            if ($jumlah > 0) {
+                $this->nilai->hitungUlang($event);
+            }
 
-        return back()->with('success', count($antrian).' lembar jawaban '.$tipe.' tersimpan dan dinilai.');
+            return $jumlah;
+        }, 3);
+
+        return $jumlah > 0
+            ? back()->with('success', $jumlah.' lembar jawaban '.$tipe.' tersimpan dan dinilai.')
+            : back()->with('warning', 'Jawaban tersebut sudah tersimpan.');
     }
 
     public function destroy(Event $event, string $tipe, int $anggota): RedirectResponse
@@ -182,6 +218,7 @@ class TesManualController extends Controller
         abort_unless(in_array($tipe, ['pretest', 'posttest'], true), 404);
 
         $dihapus = DB::transaction(function () use ($event, $tipe, $anggota) {
+            Event::whereKey($event->id)->lockForUpdate()->firstOrFail();
             $ok = $this->tes->hapusJawabanManual($event, $anggota, $tipe, (int) auth()->id());
             if ($ok) {
                 $this->nilai->hitungUlang($event);
@@ -211,6 +248,7 @@ class TesManualController extends Controller
         }
 
         DB::transaction(function () use ($event, $tipe, $anggota) {
+            Event::whereKey($event->id)->lockForUpdate()->firstOrFail();
             $this->tes->ulangTes($event, $anggota, $tipe, (int) auth()->id());
             $this->nilai->hitungUlang($event);
         });

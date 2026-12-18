@@ -46,10 +46,13 @@
         },
     });
 
-    window.draftKertas = (kunci) => ({
+    window.draftKertas = (kunci, versi) => ({
         kunci,
+        versi,
         dipulihkan: 0,
         mengirim: false,
+        pembaruanTersedia: false,
+        timerSinkronisasi: null,
         isian() {
             return Array.from(this.$el.querySelectorAll('input[data-draft-aid]'));
         },
@@ -58,6 +61,25 @@
                 if (!this.mengirim && this.adaPerubahan()) { e.preventDefault(); e.returnValue = ''; }
             });
             setTimeout(() => this.pulihkan(), 0);
+            if (this.versi) this.timerSinkronisasi = setTimeout(() => this.periksaPembaruan(), 8000);
+        },
+        destroy() { clearTimeout(this.timerSinkronisasi); },
+        async periksaPembaruan() {
+            try {
+                if (document.hidden || this.mengirim) return;
+                const respons = await fetch(window.location.href, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+                if (!respons.ok || !respons.headers.get('content-type')?.includes('application/json')) return;
+                const data = await respons.json();
+                this.pembaruanTersedia = Boolean(data.versi && data.versi !== this.versi);
+                const sedangPindai = [...document.querySelectorAll('video')].some(video => video.srcObject) || document.querySelector('dialog[open]');
+                if (this.pembaruanTersedia && !this.adaPerubahan() && !this.mengirim && !sedangPindai && !this.isian().includes(document.activeElement)) {
+                    window.location.reload();
+                }
+            } catch (e) {
+                // Gangguan jaringan sementara akan dicoba lagi pada pemeriksaan berikutnya.
+            } finally {
+                this.timerSinkronisasi = setTimeout(() => this.periksaPembaruan(), 8000);
+            }
         },
         adaPerubahan() {
             return this.isian().some(i => i.value.trim() !== (i.dataset.awal || '').trim());
@@ -105,7 +127,13 @@
         },
         kirim() {
             this.mengirim = true;
-            try { localStorage.removeItem(this.kunci); } catch (e) {}
+            this.simpanDraf();
+            if (!this.versi) return;
+            this.isian().forEach(i => {
+                if (i.value.trim() && i.value.trim() !== (i.dataset.awal || '').trim()) return;
+                i.disabled = true;
+                i.parentElement.querySelector('input[data-awal-server]').disabled = true;
+            });
         },
     });
 
@@ -524,9 +552,12 @@
             $bisaDiisi = $peserta->contains(fn ($ep) => ($baris[$ep->anggota_id]['status'] ?? null) !== 'online');
         @endphp
         <form method="POST" action="{{ $cfg['storeUrl'] }}" class="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden"
-              x-data="draftKertas(@js('arqam-draf-kertas:'.$event->id.':'.request()->path()))"
+              x-data="draftKertas(@js('arqam-draf-kertas:'.$event->id.':'.request()->path()), @js($cfg['versiSinkronisasi'] ?? null))"
               @kertas-ubah.debounce.400ms="simpanDraf()" @submit="kirim()">
             @csrf
+            <div x-show="pembaruanTersedia" x-cloak class="px-4 py-3 bg-sky-50 border-b border-sky-200 text-xs text-sky-900" role="status">
+                Ada perubahan tersimpan di server. Selesaikan isian aktif atau pindahkan fokus agar halaman dapat diperbarui.
+            </div>
             <div x-show="dipulihkan > 0" x-cloak class="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900" role="status">
                 <span><strong x-text="dipulihkan"></strong> baris dipulihkan dari draf yang belum disimpan di perangkat ini. Periksa lalu klik simpan.</span>
                 <button type="button" @click="buangDraf()" class="px-2.5 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 font-semibold">Buang Draf</button>
@@ -586,7 +617,10 @@
                                     <td class="py-3 px-4 text-center font-mono font-bold text-slate-800">{{ $st['nilai'] ?? '—' }}</td>
                                 @else
                                     <td class="py-3 px-4">
-                                        <input type="text" name="jawaban[{{ $aid }}]" x-model="val" data-draft-aid="{{ $aid }}" data-awal="{{ $awal }}"
+                                        @if(isset($cfg['versiSinkronisasi']))
+                                            <input type="hidden" name="awal[{{ $aid }}]" value="{{ $tersimpan[$aid] ?? '' }}" data-awal-server>
+                                        @endif
+                                        <input type="text" name="jawaban[{{ $aid }}]" x-model="val" data-draft-aid="{{ $aid }}" data-awal="{{ $tersimpan[$aid] ?? '' }}"
                                                autocomplete="off" spellcheck="false" autocapitalize="characters"
                                                placeholder="{{ str_repeat('·', min(40, $cfg['jumlah'])) }}"
                                                class="w-full min-w-[260px] px-3 py-2 font-mono text-sm uppercase tracking-[0.25em] bg-slate-50/60 border rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition"
@@ -607,6 +641,9 @@
                                         </p>
                                         @error("jawaban.$aid")
                                             <p class="mt-1 text-xs font-semibold text-rose-700">{{ $message }}</p>
+                                            @if(isset($cfg['versiSinkronisasi']))
+                                                <p class="mt-1 text-xs text-slate-600">Jawaban tersimpan <span class="font-mono">{{ $tersimpan[$aid] ?? '—' }}</span></p>
+                                            @endif
                                         @enderror
                                     </td>
                                     <td class="py-3 px-4 text-center">

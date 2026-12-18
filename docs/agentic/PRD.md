@@ -34,6 +34,7 @@ Sistem operasional Baitul Arqam untuk pendaftaran, pelaksanaan, penilaian, dan p
 - Kognitif memakai pretest, posttest, dan N-Gain. Saat menghitung nilai akhir, indeks N-Gain dibatasi pada −1 sampai +1 agar kontribusi positif maupun negatifnya tidak melampaui bobot efektif. Laporan tetap menampilkan indeks asli.
 - Mode tanpa penilaian praktik: Psikomotor = 60% presensi + 40% keaktifan, masing-masing skala 0–100. N-Gain berbobot 5% dari nilai akhir. Kognitif, Psikomotor, dan Afektif yang diadakan dibobot sama rata; bagian Kognitif selain N-Gain dibagi sama rata antara pretest dan posttest.
 - Grade A/B/C opsional, tergantung keputusan pemilik proses.
+- Admin Daerah dapat mewajibkan GPS untuk posttest online per kegiatan dari Kelola Event. Server memeriksa lokasi peserta terhadap koordinat dan radius yang diatur admin sebelum soal dibuka dan setiap kali jawaban diterima.
 - Output: laporan perkaderan, laporan evaluasi, ID Card, pamflet, sertifikat, ekspor data.
 - Ranking peserta memakai urutan nilai akhir tertinggi ke terendah. Tidak memakai AHP, SAW, atau algoritma keputusan lain. Aturan nilai sama menunggu keputusan rumus nilai akhir.
 - Pengingat WhatsApp untuk form dan presensi. Integrasi API belum diputuskan.

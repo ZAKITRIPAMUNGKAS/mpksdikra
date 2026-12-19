@@ -162,10 +162,10 @@
 
         @if($totalButir > 0)
         <div class="fixed bottom-[calc(3.5rem+max(0.5rem,env(safe-area-inset-bottom,0px)))] inset-x-0 z-20 lg:sticky lg:bottom-4 lg:inset-auto px-4 py-3 lg:p-4 bg-white/95 backdrop-blur-md lg:rounded-2xl border-t lg:border border-slate-200/90 shadow-[0_-4px_12px_rgba(15,23,42,0.06)] lg:shadow-md flex items-center justify-between gap-3">
-            <div class="text-xs text-slate-600 font-medium">
+            <div class="text-xs text-slate-600 font-medium min-w-0">
                 Terisi <strong class="text-slate-900" x-text="filled"></strong>/{{ $totalButir }} butir
                 @if($wajibGps ?? false)
-                    <p x-show="pesanGps" x-text="pesanGps" x-cloak role="alert" class="mt-1 text-rose-700"></p>
+                    <p x-show="pesanGps" x-text="pesanGps" x-cloak role="alert" class="mt-1 text-rose-700 break-words"></p>
                 @endif
             </div>
             <button type="submit" @if($wajibGps ?? false) :disabled="mengirim" @endif class="min-h-11 px-5 sm:px-6 bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition cursor-pointer shrink-0 disabled:opacity-60">

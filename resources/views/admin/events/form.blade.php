@@ -86,7 +86,14 @@
                         </div>
                     </div>
 
-                    <fieldset class="border border-slate-200 rounded-xl p-4 space-y-3" x-data="petaLokasiTes(@js((bool) old('pretest_gps_wajib', $event->pretest_gps_wajib ?? false)), @js((bool) old('posttest_gps_wajib', $event->posttest_gps_wajib ?? false)), @js((bool) old('afektif_gps_wajib', $event->afektif_gps_wajib ?? false)))">
+                    <fieldset class="border border-slate-200 rounded-xl p-4 space-y-3" x-data="petaLokasiTes(
+                        @js((bool) old('pretest_gps_wajib', $event->pretest_gps_wajib ?? false)),
+                        @js((bool) old('posttest_gps_wajib', $event->posttest_gps_wajib ?? false)),
+                        @js((bool) old('afektif_gps_wajib', $event->afektif_gps_wajib ?? false)),
+                        @js(old('posttest_lintang', $event->posttest_lintang ?? '')),
+                        @js(old('posttest_bujur', $event->posttest_bujur ?? '')),
+                        @js((int) old('posttest_radius_meter', $event->posttest_radius_meter ?? 150))
+                    )">
                         <legend class="px-1 text-xs font-bold text-slate-800">Lokasi pengisian online</legend>
                         <div class="flex flex-wrap gap-x-5 gap-y-2">
                             <label class="flex items-center gap-2 text-sm font-semibold text-slate-800">
@@ -105,20 +112,62 @@
                                 Wajib GPS saat mengisi Afektif
                             </label>
                         </div>
-                        <div x-show="wajibGps" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                            <p id="petunjuk-peta-tes" class="text-xs text-slate-600 sm:col-span-3">Klik titik kegiatan di peta atau isi koordinat secara manual. Lingkaran menunjukkan radius yang diizinkan.</p>
-                            <div x-ref="petaTes" aria-label="Pilih titik kegiatan" aria-describedby="petunjuk-peta-tes"
-                                 class="h-64 rounded-lg border border-slate-200 bg-slate-100 sm:col-span-3 relative z-0"></div>
-                            @foreach(['posttest_lintang' => 'Lintang', 'posttest_bujur' => 'Bujur', 'posttest_radius_meter' => 'Radius (meter)'] as $field => $label)
-                                <div>
-                                    <label for="{{ $field }}" class="block mb-1 text-xs font-semibold text-slate-700">{{ $label }}</label>
-                                    <input id="{{ $field }}" name="{{ $field }}" x-ref="{{ $field }}" @change="perbaruiTitik(true)" type="number" step="{{ $field === 'posttest_radius_meter' ? '1' : 'any' }}"
-                                           :required="wajibGps" value="{{ old($field, $event?->{$field} ?? ($field === 'posttest_radius_meter' ? 150 : '')) }}"
-                                           class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-                                    @error($field)<p class="text-xs text-rose-700 mt-1">{{ $message }}</p>@enderror
+                        <div x-show="wajibGps" x-cloak class="space-y-3 pt-1">
+                            <input type="hidden" name="posttest_lintang" :value="lintang">
+                            <input type="hidden" name="posttest_bujur" :value="bujur">
+                            <input type="hidden" name="posttest_radius_meter" :value="radius">
+
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 text-xs">
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-semibold"
+                                          :class="adaTitik ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'">
+                                        <span class="w-1.5 h-1.5 rounded-full" :class="adaTitik ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+                                        <span x-text="adaTitik ? 'Titik lokasi sudah dipilih (klik/geser peta untuk ubah)' : 'Klik di peta untuk menentukan titik lokasi'"></span>
+                                    </span>
                                 </div>
-                            @endforeach
-                            <p class="text-xs text-slate-600 sm:col-span-3">Pretest, posttest, dan Afektif memakai titik dan radius yang sama. Radius dapat diatur antara 25 dan 10.000 meter.</p>
+                                <button type="button" @click="gunakanLokasiSaya()" :disabled="sedangCariLokasi"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold transition disabled:opacity-60 cursor-pointer">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                    </svg>
+                                    <span x-text="sedangCariLokasi ? 'Mencari lokasi...' : 'Gunakan Lokasi Saya'"></span>
+                                </button>
+                            </div>
+
+                            <p x-show="pesanLokasi" x-text="pesanLokasi" class="text-xs text-rose-700" x-cloak></p>
+
+                            <div x-ref="petaTes" aria-label="Pilih titik kegiatan di peta"
+                                 class="h-72 rounded-lg border border-slate-200 bg-slate-100 relative z-0"></div>
+
+                            <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2.5">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <label for="slider-radius-tes" class="text-xs font-semibold text-slate-700">
+                                        Radius area yang diizinkan:
+                                        <span class="font-bold text-sky-700" x-text="radius >= 1000 ? (radius / 1000) + ' km' : radius + ' m'"></span>
+                                    </label>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        @foreach([50 => '50 m', 100 => '100 m', 150 => '150 m', 300 => '300 m', 500 => '500 m', 1000 => '1 km'] as $nilai => $teks)
+                                            <button type="button" @click="radius = {{ $nilai }}"
+                                                    :class="Number(radius) === {{ $nilai }} ? 'bg-[#005c8a] text-white border-[#005c8a]' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'"
+                                                    class="px-2.5 py-1 rounded-md border text-[11px] font-semibold transition cursor-pointer">
+                                                {{ $teks }}
+                                            </button>
+                                        @endforeach
+                                    </div>
+                                </div>
+                                <input id="slider-radius-tes" type="range" min="25" max="2000" step="25" x-model.number="radius"
+                                       class="w-full accent-[#005c8a] cursor-pointer">
+                            </div>
+
+                            @if($errors->has('posttest_lintang') || $errors->has('posttest_bujur') || $errors->has('posttest_radius_meter'))
+                                <div class="text-xs text-rose-700 space-y-0.5">
+                                    @error('posttest_lintang')<p>{{ $message }}</p>@enderror
+                                    @error('posttest_bujur')<p>{{ $message }}</p>@enderror
+                                    @error('posttest_radius_meter')<p>{{ $message }}</p>@enderror
+                                </div>
+                            @endif
+
+                            <p class="text-xs text-slate-500">Pretest, posttest, dan Afektif memakai titik dan radius yang sama.</p>
                         </div>
                     </fieldset>
 

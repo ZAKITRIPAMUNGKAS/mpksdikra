@@ -2052,7 +2052,7 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-3 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1">Tanggal</label>
                         <input type="date" name="tanggal" value="{{ $sesiFormMode === 'create' ? old('tanggal', $event->tanggal_mulai?->format('Y-m-d')) : $event->tanggal_mulai?->format('Y-m-d') }}" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg outline-none focus:border-sky-500 text-xs">
@@ -2144,7 +2144,7 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-3 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1">Tanggal</label>
                             <input type="date" name="tanggal" x-model="editSesi.tanggal" class="w-full px-2 py-1.5 border border-slate-300 rounded-lg outline-none focus:border-sky-500 text-xs">

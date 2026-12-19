@@ -2,7 +2,8 @@
     // $sisi: 'duplex' (depan + belakang), 'depan' (sertifikat saja), 'belakang' (transkrip saja)
     $sisi = $sisi ?? 'duplex';
     $statusLulus = in_array($nilai->status_kelulusan ?? null, ['Lulus', 'Lulus Bersyarat'], true);
-    $statusTeks = $statusLulus ? $nilai->status_kelulusan : 'Peserta';
+    $tampilkanKelulusan = $statusLulus && $sisi !== 'depan';
+    $statusTeks = $tampilkanKelulusan ? $nilai->status_kelulusan : 'Peserta';
 @endphp
 @if($sisi !== 'belakang')
     {{-- ==================== HALAMAN 1: SERTIFIKAT UTAMA (F4 landscape, mengisi lembar) ==================== --}}
@@ -62,7 +63,7 @@
 
         {{-- Pernyataan & kegiatan --}}
         <div style="font-size: 11pt; color: #334155; margin-top: 1.4mm;">
-            {{ ! $statusLulus ? 'Telah mengikuti' : ($nilai->status_kelulusan === 'Lulus Bersyarat' ? 'Telah memenuhi persyaratan kelulusan bersyarat' : 'Telah memenuhi persyaratan kelulusan') }} pada kegiatan:
+            {{ ! $tampilkanKelulusan ? 'Telah mengikuti' : ($nilai->status_kelulusan === 'Lulus Bersyarat' ? 'Telah memenuhi persyaratan kelulusan bersyarat' : 'Telah memenuhi persyaratan kelulusan') }} pada kegiatan:
         </div>
         <div style="margin: 2mm auto 0;">
             <div style="display: inline-block; padding: 1mm 3mm; color: #0f2942; font-weight: bold; font-size: {{ $ukuranKegiatan }}pt; letter-spacing: 0.8px; text-transform: uppercase; max-width: 250mm;">
@@ -72,7 +73,7 @@
         <div style="font-size: 10pt; color: #334155; line-height: 1.4; margin: 1.4mm auto 0;">
             yang diselenggarakan pada tanggal <b>{{ $tanggalEventFormatted }}</b>
             @if($event->lokasi)bertempat di <b>{{ $event->lokasi }}</b>@endif,
-            {{ $statusLulus ? 'dan berdasarkan evaluasi dinyatakan:' : 'sebagai:' }}
+            {{ $tampilkanKelulusan ? 'dan berdasarkan evaluasi dinyatakan:' : 'sebagai:' }}
         </div>
 
         {{-- Status --}}
@@ -85,7 +86,7 @@
                     <span class="serif" style="font-size: 21pt; font-weight: bold; color: #0f2942; letter-spacing: 7px;">
                         {{ strtoupper($statusTeks) }}
                     </span>
-                    @if($statusLulus && $nilai->grade)
+                    @if($tampilkanKelulusan && $nilai->grade)
                         <span style="font-size: 11pt; font-weight: bold; color: #334155; letter-spacing: 1.5px; margin-left: 2.5mm;">
                             (PREDIKAT {{ strtoupper($nilai->grade) }})
                         </span>

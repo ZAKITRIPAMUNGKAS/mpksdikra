@@ -7,6 +7,7 @@ use App\Models\Event;
 use App\Models\PilihanJawaban;
 use App\Models\SesiTes;
 use App\Models\Soal;
+use App\Services\NilaiService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -157,6 +158,10 @@ class SoalController extends Controller
             ['event_id' => $event->id, 'tipe' => $tipe],
             ['status' => 'aktif', 'durasi_menit' => $data['durasi_menit']]
         );
+
+        if ($tipe === 'posttest') {
+            app(NilaiService::class)->hitungUlang($event);
+        }
 
         return back()->with('success', ucfirst($tipe).' dibuka.');
     }

@@ -81,6 +81,23 @@ class TesController extends Controller
             return view('portal.tes.closed', compact('event', 'tipe'));
         }
 
+        $existing = PesertaTesMulai::where('event_id', $event->id)
+            ->where('anggota_id', $anggota->id)
+            ->where('tipe', $tipe)
+            ->first();
+
+        if ($existing) {
+            if ($existing->waktu_selesai !== null) {
+                return redirect()->route('portal.tes.index');
+            }
+
+            if ($this->tes->remainingSeconds($existing, $sesi) <= 0) {
+                $score = $this->tes->submitAnswers($event, $existing, [], recoverExpired: true);
+
+                return $this->submissionResponse($score);
+            }
+        }
+
         $wajibGps = $event->isianWajibGps($tipe);
         if ($wajibGps && ! LokasiKegiatan::pakaiIzin($request, $event, $tipe)) {
             return view('portal.tes.lokasi', [
@@ -89,17 +106,8 @@ class TesController extends Controller
             ]);
         }
 
-        $mulai = $this->tes->startAttempt($event, $anggota->id, $tipe);
-        if ($mulai->waktu_selesai !== null) {
-            return redirect()->route('portal.tes.index');
-        }
-
+        $mulai = $existing ?? $this->tes->startAttempt($event, $anggota->id, $tipe);
         $remaining = $this->tes->remainingSeconds($mulai, $sesi);
-        if ($remaining <= 0) {
-            $score = $this->tes->submitAnswers($event, $mulai, [], recoverExpired: true);
-
-            return $this->submissionResponse($score);
-        }
 
         $questions = Soal::where('event_id', $event->id)->where('tipe', $tipe)->with('pilihan')->orderBy('urutan')->get();
         $savedAnswers = JawabanPeserta::where('event_id', $event->id)
@@ -156,7 +164,8 @@ class TesController extends Controller
         abort_unless($sesi && $sesi->status === 'aktif', 403, 'Sesi tes tidak aktif.');
 
         $wajibGps = $event->isianWajibGps($tipe);
-        if ($wajibGps) {
+        $autoSubmit = $request->boolean('auto_submitted') || $request->boolean('timed_out');
+        if ($wajibGps && ! $autoSubmit) {
             LokasiKegiatan::periksa($request, $event);
         }
 

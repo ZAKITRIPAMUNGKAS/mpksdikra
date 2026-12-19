@@ -250,8 +250,9 @@ class Event extends Model
         $tahun = $this->tanggal_mulai?->format('Y') ?? date('Y');
 
         $template = $this->format_nomor_sertifikat ?: '{nomor}/BA-MPKSDI/{bulan_romawi}/{tahun}';
+        $template = preg_replace('/\{\{\s*(nomor|bulan_romawi|bulan|tahun|nama_event)\s*\}\}/i', '{$1}', $template) ?? $template;
 
-        return str_replace(
+        return str_ireplace(
             ['{nomor}', '{bulan_romawi}', '{bulan}', '{tahun}', '{nama_event}'],
             [$nomorFormatted, $bulanRomawi, sprintf('%02d', $bulanAngka), $tahun, $this->nama_event],
             $template

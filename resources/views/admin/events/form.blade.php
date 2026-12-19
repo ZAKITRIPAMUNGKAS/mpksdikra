@@ -155,7 +155,7 @@
                                         @endforeach
                                     </div>
                                 </div>
-                                <input id="slider-radius-tes" type="range" min="25" max="2000" step="25" x-model.number="radius"
+                                <input id="slider-radius-tes" type="range" min="25" :max="Math.max(2000, Number(radius) || 2000)" step="25" x-model.number="radius"
                                        class="w-full accent-[#005c8a] cursor-pointer">
                             </div>
 

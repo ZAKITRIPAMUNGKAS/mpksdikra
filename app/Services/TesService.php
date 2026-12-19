@@ -62,7 +62,7 @@ class TesService
 
     public function submitAnswers(Event $event, PesertaTesMulai $mulai, array $answers, bool $automatic = false, bool $recoverExpired = false): ?float
     {
-        return DB::transaction(function () use ($event, $mulai, $answers, $automatic, $recoverExpired) {
+        $score = DB::transaction(function () use ($event, $mulai, $answers, $automatic, $recoverExpired) {
             $mulai = PesertaTesMulai::whereKey($mulai->id)->lockForUpdate()->firstOrFail();
             if ($mulai->waktu_selesai !== null) {
                 return null;
@@ -82,6 +82,12 @@ class TesService
 
             return $this->grade($event, $mulai->anggota_id, $mulai->tipe);
         });
+
+        if ($score !== null) {
+            app(NilaiService::class)->hitungUlangPeserta($event, $mulai->anggota_id);
+        }
+
+        return $score;
     }
 
     public function saveDraft(PesertaTesMulai $mulai, array $answer): void

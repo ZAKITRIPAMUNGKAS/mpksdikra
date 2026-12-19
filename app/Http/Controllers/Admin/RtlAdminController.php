@@ -44,6 +44,8 @@ class RtlAdminController extends Controller
             'urutan' => $urutan,
         ]));
 
+        app(NilaiService::class)->hitungUlang($event);
+
         return back()->with('success', 'Pertanyaan RTL ditambahkan.');
     }
 
@@ -51,6 +53,8 @@ class RtlAdminController extends Controller
     {
         abort_unless((int) $soal->event_id === (int) $event->id, 404);
         $soal->delete();
+
+        app(NilaiService::class)->hitungUlang($event);
 
         return back()->with('success', 'Pertanyaan dihapus.');
     }

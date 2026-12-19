@@ -1,9 +1,19 @@
 import './bootstrap';
 import Alpine from 'alpinejs';
 import L from 'leaflet';
+import markerIcon from 'leaflet/dist/images/marker-icon.png';
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
+import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import Chart from 'chart.js/auto';
 import { createPresentationEvents, normalizeRagResponse } from './sikader/adapter.js';
 import { SIKADER_UI } from './sikader/constants.js';
+
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+    iconUrl: markerIcon,
+    iconRetinaUrl: markerIcon2x,
+    shadowUrl: markerShadow,
+});
 
 window.Alpine = Alpine;
 window.L = L;

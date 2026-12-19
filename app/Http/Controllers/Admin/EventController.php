@@ -111,7 +111,7 @@ class EventController extends Controller
             ->count('anggota_id');
 
         $rtlSelesaiCount = Rtl::where('event_id', $event->id)
-            ->where('status', 'terkirim')
+            ->whereIn('status', ['terkirim', 'disetujui'])
             ->count();
 
         $psikomotorDinilaiCount = PsikomotorNilai::where('event_id', $event->id)
